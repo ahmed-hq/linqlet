@@ -1,0 +1,3 @@
+D1 migrations live here. Create them with:
+  npx wrangler d1 migrations create linqlet-db <name>
+The first real schema lands in LNK-4.
