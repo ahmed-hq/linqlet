@@ -17,6 +17,9 @@
     // without this they'd resolve as missing static assets and silently
     // fall back to the SPA shell, never invoking the redirect engine.
     "run_worker_first": true,
+    // Exposes Static Assets to the Worker as `env.ASSETS` (a Fetcher), so
+    // the notFound fallback above can call `c.env.ASSETS.fetch()`.
+    "binding": "ASSETS",
   },
   "d1_databases": [
     {
