@@ -60,4 +60,33 @@ describe('GET /:slug', () => {
     const res = await app.request('/demo', { redirect: 'manual' }, env);
     expect(res.status).toBe(302);
   });
+
+  it('redirects a person on a trailing-slash slug the same as without one', async () => {
+    const res = await app.request(
+      '/demo/',
+      { headers: { 'User-Agent': BROWSER }, redirect: 'manual' },
+      env,
+    );
+    expect(res.status).toBe(302);
+    expect(res.headers.get('location')).toBe('https://cal.com/demo');
+  });
+
+  it('serves the card to a crawler on a trailing-slash slug the same as without one', async () => {
+    const res = await app.request('/demo/', { headers: { 'User-Agent': TWITTERBOT } }, env);
+    expect(res.status).toBe(200);
+    const body = await res.text();
+    expect(body).toContain('summary_large_image');
+  });
+
+  it('always emits an https:// image and canonical URL, even over an http request', async () => {
+    const res = await app.request(
+      'http://example.com/demo',
+      { headers: { 'User-Agent': TWITTERBOT } },
+      env,
+    );
+    const body = await res.text();
+    expect(body).toContain('content="https://example.com/demo"');
+    expect(body).toContain('content="https://example.com/c/demo/1.png"');
+    expect(body).not.toContain('http://example.com');
+  });
 });

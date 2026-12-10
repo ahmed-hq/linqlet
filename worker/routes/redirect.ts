@@ -4,15 +4,19 @@ import { isCrawler } from '../lib/bots';
 import { renderCardHtml } from '../lib/card-html';
 import { getLink } from '../lib/links';
 
+const SLUG_PATTERN = '/:slug{[A-Za-z0-9_-]+}';
+
 export const redirect = new Hono<AppBindings>().on(
   ['GET', 'HEAD'],
-  '/:slug{[A-Za-z0-9_-]+}',
+  [SLUG_PATTERN, `${SLUG_PATTERN}/`],
   async (c) => {
     const link = await getLink(c.req.param('slug'));
     if (!link) return c.text('Not found', 404);
     if (link.status === 'disabled') return c.text('Gone', 410);
 
-    const origin = new URL(c.req.url).origin;
+    // og:image/twitter:image must always be https:// (CLAUDE.md), regardless
+    // of the scheme the request actually arrived on.
+    const origin = new URL(c.req.url).origin.replace(/^http:/, 'https:');
     const canonicalUrl = `${origin}/${link.slug}`;
     const imageUrl = `${origin}/c/${link.slug}/${link.coverVersion}.png`;
 
