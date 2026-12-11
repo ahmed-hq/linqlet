@@ -11,7 +11,15 @@
     // The SPA build. Any request that doesn't match a Worker route and isn't a
     // real asset falls through to index.html, so client-side routing works.
     "not_found_handling": "single-page-application",
-    "run_worker_first": ["/api/*"],
+    // Every request reaches the Worker first: it owns /api/*, /c/* (covers)
+    // and /:slug (the redirect engine), and falls through to ASSETS.fetch()
+    // for everything else. Needed so /:slug paths reach the Worker at all —
+    // without this they'd resolve as missing static assets and silently
+    // fall back to the SPA shell, never invoking the redirect engine.
+    "run_worker_first": true,
+    // Exposes Static Assets to the Worker as `env.ASSETS` (a Fetcher), so
+    // the notFound fallback above can call `c.env.ASSETS.fetch()`.
+    "binding": "ASSETS",
   },
   "d1_databases": [
     {
