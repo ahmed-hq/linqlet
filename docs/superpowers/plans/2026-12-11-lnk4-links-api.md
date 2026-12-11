@@ -634,11 +634,16 @@ Expected: FAIL with "Cannot find module './links'".
 ```ts
 export const links = new Hono<AppBindings>();
 
-links.use('*', async (c, next) => {
+export const requireUserId = async (c: Context<AppBindings>, next: () => Promise<void>) => {
   if (!c.get('userId')) return c.json({ error: 'unauthorized' }, 401);
   await next();
-});
+};
+
+links.use('/links', requireUserId);
+links.use('/links/*', requireUserId);
 ```
+
+> **Post-implementation correction:** a bare `links.use('*', ...)` looked right in isolation (all route tests passed), but once this router is mounted at `/api` in `worker/index.ts`, Hono treats `'*'` as matching *every* path under that mount point — including `/api/nope`, which has no route in `links` at all and should fall through to the top-level `404 { error: 'not_found' }` handler. A bare `'*'` guard intercepts it first and returns `401` instead, which broke two existing `worker/index.test.ts` tests. The fix is to scope the guard to the exact paths this router actually defines, as shown above. **This is why Tasks 5 and 6 below each register `requireUserId` on their own new paths explicitly (`/covers`, `/unfurl`) instead of relying on a blanket guard that doesn't actually cover them.** Import `Context` from `hono` for the type annotation.
 
 Define zod schemas: `createLinkSchema = z.object({ destinationUrl: z.string().url(), slug: z.string().min(1).max(50).optional(), title: z.string().max(200).optional(), description: z.string().max(1000).optional() })`; `updateLinkSchema = createLinkSchema.partial().extend({ coverKey: z.string().optional() })` minus requiring `destinationUrl` (it's already optional via `.partial()`).
 
@@ -737,6 +742,8 @@ Expected: FAIL — `POST /api/covers` doesn't exist (404 instead of the expected
 - [ ] **Step 3: Implement the route**
 
 Add to `worker/routes/links.ts`: `const ALLOWED_COVER_TYPES = ['image/png', 'image/jpeg', 'image/webp']; const MAX_COVER_BYTES = 5 * 1024 * 1024;`
+
+Register the same `requireUserId` guard Task 4 defined, on this route's own path — **not** a bare `'*'`, which Task 4 found swallows sibling 404s once mounted at `/api` (see that task's post-implementation correction): `links.use('/covers', requireUserId);`
 
 ```ts
 links.post('/covers', async (c) => {
@@ -860,6 +867,8 @@ function isPrivateHost(hostname: string): boolean {
 ```
 
 - [ ] **Step 4: Implement the route**
+
+Register the same `requireUserId` guard Task 4 defined, on this route's own path — **not** a bare `'*'`, which Task 4 found swallows sibling 404s once mounted at `/api` (see that task's post-implementation correction): `links.use('/unfurl', requireUserId);`
 
 ```ts
 const unfurlQuerySchema = z.object({ url: z.string().url() });
