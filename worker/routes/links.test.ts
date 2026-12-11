@@ -139,3 +139,45 @@ describe('DELETE /api/links/:id', () => {
     expect(res.status).toBe(404);
   });
 });
+
+describe('POST /api/covers', () => {
+  it('stores the bytes in KV and returns a covers/:userId/:uuid key', async () => {
+    const bytes = new Uint8Array([1, 2, 3, 4]);
+    const res = await appAs('user_1').request('/api/covers', {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: bytes,
+    }, env);
+    expect(res.status).toBe(201);
+    const { coverKey } = await res.json<{ coverKey: string }>();
+    expect(coverKey).toMatch(/^covers\/user_1\/[0-9a-f-]{36}$/);
+  });
+
+  it('rejects an unsupported content type', async () => {
+    const res = await appAs('user_1').request('/api/covers', {
+      method: 'POST',
+      headers: { 'content-type': 'image/gif' },
+      body: new Uint8Array([1]),
+    }, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'unsupported_media_type' });
+  });
+
+  it('rejects a body over 5 MB', async () => {
+    const bytes = new Uint8Array(5 * 1024 * 1024 + 1);
+    const res = await appAs('user_1').request('/api/covers', {
+      method: 'POST',
+      headers: { 'content-type': 'image/png' },
+      body: bytes,
+    }, env);
+    expect(res.status).toBe(413);
+    await expect(res.json()).resolves.toEqual({ error: 'payload_too_large' });
+  });
+
+  it('401s when signed out', async () => {
+    const res = await appAs(undefined).request('/api/covers', {
+      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([1]),
+    }, env);
+    expect(res.status).toBe(401);
+  });
+});

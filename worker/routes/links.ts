@@ -14,8 +14,12 @@ import {
   type Link,
 } from '../lib/db';
 import { isAllowedDestination } from '../lib/allowlist';
+import { putCover } from '../lib/covers';
 
 export const links = new Hono<AppBindings>();
+
+const ALLOWED_COVER_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
+const MAX_COVER_BYTES = 5 * 1024 * 1024;
 
 // Scoped to this router's own routes (`/links`, `/links/*`), not a bare
 // `'*'`: once mounted at `/api`, a `'*'` middleware here would match every
@@ -27,6 +31,7 @@ const requireUserId = async (c: Context<AppBindings>, next: () => Promise<void>)
 };
 links.use('/links', requireUserId);
 links.use('/links/*', requireUserId);
+links.use('/covers', requireUserId);
 
 const createLinkSchema = z.object({
   destinationUrl: z.string().url(),
@@ -113,4 +118,18 @@ links.delete('/links/:id', async (c) => {
 
   await disableLink(c.env, link.id);
   return c.json({ ok: true }, 200);
+});
+
+links.post('/covers', async (c) => {
+  const contentType = c.req.header('content-type') ?? '';
+  if (!ALLOWED_COVER_TYPES.includes(contentType)) {
+    return c.json({ error: 'unsupported_media_type' }, 400);
+  }
+  const body = await c.req.arrayBuffer();
+  if (body.byteLength > MAX_COVER_BYTES) {
+    return c.json({ error: 'payload_too_large' }, 413);
+  }
+  const coverKey = `covers/${c.get('userId')}/${crypto.randomUUID()}`;
+  await putCover(c.env, coverKey, body, contentType);
+  return c.json({ coverKey }, 201);
 });
