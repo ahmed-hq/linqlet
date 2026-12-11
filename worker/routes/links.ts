@@ -144,8 +144,12 @@ const PRIVATE_HOSTNAMES = new Set(['localhost', '0.0.0.0', '::1']);
  * separate ticket's job.
  */
 function isPrivateHost(hostname: string): boolean {
-  if (PRIVATE_HOSTNAMES.has(hostname)) return true;
-  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  // `new URL(...).hostname` keeps the brackets around an IPv6 literal
+  // (`[::1]`, `[fe80::1]`) — strip them so the checks below, which are
+  // written for the unbracketed form, actually have a chance to match.
+  const h = hostname.replace(/^\[|\]$/g, '');
+  if (PRIVATE_HOSTNAMES.has(h)) return true;
+  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
   if (ipv4) {
     const a = Number(ipv4[1]);
     const b = Number(ipv4[2]);
@@ -154,7 +158,7 @@ function isPrivateHost(hostname: string): boolean {
     if (a === 192 && b === 168) return true;
     if (a === 169 && b === 254) return true;
   }
-  if (/^(fc|fd|fe80)/i.test(hostname)) return true; // IPv6 unique-local / link-local
+  if (/^(fc|fd|fe80)/i.test(h)) return true; // IPv6 unique-local / link-local
   return false;
 }
 

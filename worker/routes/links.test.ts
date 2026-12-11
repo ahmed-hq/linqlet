@@ -236,6 +236,22 @@ describe('GET /api/unfurl', () => {
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
+  it('blocks the IPv6 loopback address without making a request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await appAs('user_1').request('/api/unfurl?url=http://[::1]/', {}, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('blocks an IPv6 link-local host without making a request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await appAs('user_1').request('/api/unfurl?url=http://[fe80::1]/', {}, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
   it('400s a missing/invalid url param', async () => {
     const res = await appAs('user_1').request('/api/unfurl', {}, env);
     expect(res.status).toBe(400);
