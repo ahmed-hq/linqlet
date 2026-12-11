@@ -25,15 +25,17 @@
     {
       "binding": "DB",
       "database_name": "linqlet-db",
-      // Replace with the real id from `wrangler d1 create linqlet-db`.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "58f027b5-ba14-424c-8ea1-b374e0a832e4",
       "migrations_dir": "migrations",
     },
   ],
-  "r2_buckets": [
+  // Cover bytes live in KV for now (free tier, no payment method needed).
+  // R2 is the better fit long-term — swap this block for `r2_buckets` and
+  // update `Env.COVERS` in `worker/lib/env.ts` plus `worker/lib/covers.ts`.
+  "kv_namespaces": [
     {
       "binding": "COVERS",
-      "bucket_name": "linqlet-covers",
+      "id": "6cc775b145be4398b2f7a7ae7aba43a3",
     },
   ],
   "vars": {
