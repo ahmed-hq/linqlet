@@ -3,6 +3,7 @@ import type { AppBindings } from './lib/env';
 import { health } from './routes/health';
 import { cover } from './routes/cover';
 import { redirect } from './routes/redirect';
+import { links } from './routes/links';
 
 /**
  * The single Worker in front of everything. `/api/*` is the Hono API, `/c/*`
@@ -11,6 +12,7 @@ import { redirect } from './routes/redirect';
  */
 export const app = new Hono<AppBindings>()
   .route('/api', health)
+  .route('/api', links)
   .route('/', cover)
   .route('/', redirect);
 
