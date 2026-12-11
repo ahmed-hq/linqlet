@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { AppBindings } from '../lib/env';
 import { isCrawler } from '../lib/bots';
 import { renderCardHtml } from '../lib/card-html';
-import { getLink } from '../lib/links';
+import { getLink } from '../lib/db';
 
 const SLUG_PATTERN = '/:slug{[A-Za-z0-9_-]+}';
 
@@ -10,7 +10,7 @@ export const redirect = new Hono<AppBindings>().on(
   ['GET', 'HEAD'],
   [SLUG_PATTERN, `${SLUG_PATTERN}/`],
   async (c) => {
-    const link = await getLink(c.req.param('slug'));
+    const link = await getLink(c.env, c.req.param('slug'));
     if (!link) return c.text('Not found', 404);
     if (link.status === 'disabled') return c.text('Gone', 410);
 

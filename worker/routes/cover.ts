@@ -1,11 +1,12 @@
 import { Hono } from 'hono';
 import type { AppBindings } from '../lib/env';
 import { getCover } from '../lib/covers';
-import { getLink } from '../lib/links';
+import { getLink } from '../lib/db';
 
 export const cover = new Hono<AppBindings>().get('/c/:slug/*', async (c) => {
-  const link = await getLink(c.req.param('slug'));
+  const link = await getLink(c.env, c.req.param('slug'));
   if (!link) return c.text('Not found', 404);
+  if (!link.coverKey) return c.text('Not found', 404);
 
   const object = await getCover(c.env, link.coverKey);
   if (!object) return c.text('Not found', 404);
