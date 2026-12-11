@@ -11,8 +11,31 @@ paste into a DM stops looking like a raw URL and starts looking like it came fro
 **Wedge vs Prelinq:** taste + personal/brand covers (not GIF effects), the 1:1 outreach use case
 (X DMs, cold outreach, booking links), custom domains early.
 
-The full concept, competitor teardown and open questions live in `link-app.md` (outside this
-repo — ask Ahmed for it rather than guessing at product decisions).
+The full concept, competitor teardown, pricing and decisions log live in
+[`docs/link-app.md`](./docs/link-app.md). Read it before making a product call; if it doesn't
+answer the question, ask Ahmed rather than guessing.
+
+## Trust is the #1 risk (decided 2026-12-11)
+
+The sender must be comfortable sending a Linqlet link, and the receiver comfortable clicking it.
+An unknown domain wrapping a link looks like a shortener or phishing. These are core to the
+product, not extras — don't trade them away for convenience:
+
+- **Custom domains are the paid tier (LNK-15).** The user's own subdomain (`go.theirname.com`)
+  via one CNAME, served with Cloudflare for SaaS custom hostnames. Not `user.linqlet.com` (X
+  still shows linqlet.com) and not root domains. Free plan = `linqlet.com/slug`. Resolve links by
+  `(Host, slug)`, never by slug alone.
+- **Destination badge on every cover by default (LNK-6):** a small `cal.com/ahmed` label or the
+  destination's logo, so the receiver knows where it goes before clicking.
+- **Readable, user-chosen slugs (LNK-4)** like `/book-a-call`; the random 7-char base62 slug is
+  only the fallback. Uniqueness is on `(domain, slug)`. The links table has a **nullable
+  `domain` column from the first migration** (null = linqlet.com) so LNK-15 needs no migration
+  rewrite.
+- **The "+" preview page (LNK-9):** `linqlet.com/book-a-call+` shows a plain, transparent page
+  with the real destination URL and the creator's name, then lets them continue. It is opt-in
+  and is the **only** human-facing page on the redirect path (see the redirect rule).
+- **Strict destination allow-list.** One flagged link on the shared domain breaks every user's
+  links on X and LinkedIn. Don't loosen it to make a feature easier.
 
 ## The two rules that define the product
 
@@ -28,6 +51,9 @@ One URL, two audiences, decided on the server:
 **No interstitial.** Never a "you are being redirected…" page, a branded splash, a countdown, or a
 client-side `window.location`. A human must never see a Linqlet page on the way through. If you
 find yourself rendering UI for the human path, you have broken the product.
+
+The one exception is the opt-in **"+" preview page**: only when the URL ends in `+`, the person
+gets a plain page showing the real destination and the creator. Without the `+`, it's a 302.
 
 Detection is server-side only, on `User-Agent`. Unknown agents are treated as people.
 
