@@ -1,5 +1,5 @@
 import { env as rawEnv } from 'cloudflare:test';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
 import type { AppBindings, Env } from '../lib/env';
 import type { Link } from '../lib/db';
@@ -178,6 +178,71 @@ describe('POST /api/covers', () => {
     const res = await appAs(undefined).request('/api/covers', {
       method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([1]),
     }, env);
+    expect(res.status).toBe(401);
+  });
+});
+
+const SAMPLE_HTML = `<!doctype html><html><head>
+  <title>Fallback Title</title>
+  <meta property="og:title" content="OG Title">
+  <meta property="og:description" content="OG description">
+  <meta property="og:image" content="https://example.com/cover.png">
+</head><body></body></html>`;
+
+// The brief's original test used `fetchMock` from `cloudflare:test`, an
+// undici `MockAgent` re-exported by `@cloudflare/vitest-pool-workers`.
+// Task 1 moved this project to `@cloudflare/vitest-pool-workers`'s renamed
+// successor, `@cloudflare/vitest-plugin` (v1.11.3) — and that package does
+// not re-export `fetchMock`/`MockAgent` at all: `grep -r fetchMock
+// node_modules/@cloudflare/vitest-plugin` finds nothing, and its
+// `cloudflare:test` shim (dist/worker/lib/cloudflare/test.mjs) re-exports
+// only the non-fetch test APIs (env, SELF, D1 migrations, Durable Object
+// helpers, etc.) from `cloudflare:test-internal`. So instead of intercepting
+// requests through undici, these tests mock the Worker's own global
+// `fetch` directly with `vi.spyOn` — the route under test calls the global
+// `fetch()`, and these tests run inside real workerd via the Vitest
+// integration, so `vi.spyOn(globalThis, 'fetch')` observes and replaces it
+// the same way `fetchMock` would have.
+describe('GET /api/unfurl', () => {
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
+  it('extracts og:title/description/image, preferring them over <title>', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(SAMPLE_HTML, { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    const res = await appAs('user_1').request('/api/unfurl?url=https://example.com/', {}, env);
+    expect(res.status).toBe(200);
+    await expect(res.json()).resolves.toEqual({
+      title: 'OG Title', description: 'OG description', image: 'https://example.com/cover.png',
+    });
+    expect(fetchSpy).toHaveBeenCalledOnce();
+  });
+
+  it('blocks a private-IP host without making a request', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await appAs('user_1').request('/api/unfurl?url=http://127.0.0.1/', {}, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('blocks localhost', async () => {
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const res = await appAs('user_1').request('/api/unfurl?url=http://localhost:8080/', {}, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('400s a missing/invalid url param', async () => {
+    const res = await appAs('user_1').request('/api/unfurl', {}, env);
+    expect(res.status).toBe(400);
+  });
+
+  it('401s when signed out', async () => {
+    const res = await appAs(undefined).request('/api/unfurl?url=https://example.com/', {}, env);
     expect(res.status).toBe(401);
   });
 });

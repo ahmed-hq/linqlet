@@ -32,6 +32,7 @@ const requireUserId = async (c: Context<AppBindings>, next: () => Promise<void>)
 links.use('/links', requireUserId);
 links.use('/links/*', requireUserId);
 links.use('/covers', requireUserId);
+links.use('/unfurl', requireUserId);
 
 const createLinkSchema = z.object({
   destinationUrl: z.string().url(),
@@ -132,4 +133,80 @@ links.post('/covers', async (c) => {
   const coverKey = `covers/${c.get('userId')}/${crypto.randomUUID()}`;
   await putCover(c.env, coverKey, body, contentType);
   return c.json({ coverKey }, 201);
+});
+
+const PRIVATE_HOSTNAMES = new Set(['localhost', '0.0.0.0', '::1']);
+
+/**
+ * SSRF guard for `/unfurl`, which fetches a caller-supplied URL server-side.
+ * Scoped to the one risk (an internal/loopback fetch target) — no
+ * DNS-rebinding defense and no redirect-target re-validation; those are a
+ * separate ticket's job.
+ */
+function isPrivateHost(hostname: string): boolean {
+  if (PRIVATE_HOSTNAMES.has(hostname)) return true;
+  const ipv4 = hostname.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
+  if (ipv4) {
+    const a = Number(ipv4[1]);
+    const b = Number(ipv4[2]);
+    if (a === 127 || a === 10 || a === 0) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 169 && b === 254) return true;
+  }
+  if (/^(fc|fd|fe80)/i.test(hostname)) return true; // IPv6 unique-local / link-local
+  return false;
+}
+
+const unfurlQuerySchema = z.object({ url: z.string().url() });
+const UNFURL_TIMEOUT_MS = 3000;
+const UNFURL_MAX_BYTES = 2 * 1024 * 1024;
+
+links.get('/unfurl', async (c) => {
+  const parsed = unfurlQuerySchema.safeParse({ url: c.req.query('url') });
+  if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
+
+  const target = new URL(parsed.data.url);
+  if ((target.protocol !== 'http:' && target.protocol !== 'https:') || isPrivateHost(target.hostname)) {
+    return c.json({ error: 'host_not_allowed' }, 400);
+  }
+
+  let response: Response;
+  try {
+    response = await fetch(target, { signal: AbortSignal.timeout(UNFURL_TIMEOUT_MS) });
+  } catch {
+    return c.json({ error: 'unfurl_failed' }, 502);
+  }
+
+  let title: string | null = null;
+  let ogTitle: string | null = null;
+  let description: string | null = null;
+  let image: string | null = null;
+
+  const rewritten = new HTMLRewriter()
+    .on('title', { text: (t) => { title = (title ?? '') + t.text; } })
+    .on('meta', {
+      element: (el) => {
+        const property = el.getAttribute('property') ?? el.getAttribute('name');
+        const content = el.getAttribute('content');
+        if (!property || !content) return;
+        if (property === 'og:title') ogTitle = content;
+        if (property === 'og:description' || property === 'description') description ??= content;
+        if (property === 'og:image') image = content;
+      },
+    })
+    .transform(response);
+
+  const reader = rewritten.body?.getReader();
+  let bytesRead = 0;
+  if (reader) {
+    while (bytesRead < UNFURL_MAX_BYTES) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      bytesRead += value.byteLength;
+    }
+    await reader.cancel();
+  }
+
+  return c.json({ title: ogTitle ?? title, description, image });
 });
