@@ -4,9 +4,9 @@
 
 **Goal:** Links live in D1 and can be created, read, updated and soft-disabled through a user-scoped API; only allow-listed destination hosts can be wrapped; the redirect engine (LNK-2) reads links from D1 instead of the fixture map.
 
-**Architecture:** `worker/lib/db.ts` replaces `worker/lib/links.ts`'s fixture with D1-backed reads/writes (`getLink`, `getLinkById`, `listLinksForUser`, `createLink`, `updateLink`, `disableLink`, slug generation/validation), behind a `links`/`brand_kits`/`clicks_daily` D1 schema. `worker/lib/allowlist.ts` is a pure host-matching function. `worker/routes/links.ts` is one Hono router mounted at `/api`, covering the links CRUD, the cover-bytes upload endpoint, and the unfurl-prefill endpoint — all three gated by a `userId` context variable that LNK-5's real `requireUser` middleware will populate; until LNK-5 lands, the router 401s closed rather than running unauthenticated. Worker tests move from the plain `node` Vitest pool to `@cloudflare/vitest-pool-workers` so `db.ts` can be tested against real D1 (migrations applied, constraints enforced) instead of a hand-mocked binding.
+**Architecture:** `worker/lib/db.ts` replaces `worker/lib/links.ts`'s fixture with D1-backed reads/writes (`getLink`, `getLinkById`, `listLinksForUser`, `createLink`, `updateLink`, `disableLink`, slug generation/validation), behind a `links`/`brand_kits`/`clicks_daily` D1 schema. `worker/lib/allowlist.ts` is a pure host-matching function. `worker/routes/links.ts` is one Hono router mounted at `/api`, covering the links CRUD, the cover-bytes upload endpoint, and the unfurl-prefill endpoint — all three gated by a `userId` context variable that LNK-5's real `requireUser` middleware will populate; until LNK-5 lands, the router 401s closed rather than running unauthenticated. Worker tests move from the plain `node` Vitest pool to `@cloudflare/vitest-plugin` so `db.ts` can be tested against real D1 (migrations applied, constraints enforced) instead of a hand-mocked binding.
 
-**Tech Stack:** Hono, D1 (`env.DB`), KV (`env.COVERS`, already wired by `worker/lib/covers.ts`), `zod` (new dependency — see Deviations), Cloudflare `HTMLRewriter` for unfurl parsing, `@cloudflare/vitest-pool-workers` (new dev dependency) for worker tests.
+**Tech Stack:** Hono, D1 (`env.DB`), KV (`env.COVERS`, already wired by `worker/lib/covers.ts`), `zod` (new dependency — see Deviations), Cloudflare `HTMLRewriter` for unfurl parsing, `@cloudflare/vitest-plugin` (new dev dependency) for worker tests — **not** `@cloudflare/vitest-pool-workers` (see the Task 1 update below: that package is deprecated/renamed upstream and can't start against this project's `compatibility_date`).
 
 **Spec:** LNK-4 Todoist issue (`https://app.todoist.com/app/task/6j8Q7Jp3cRVCHQgj`), the trust-rule and stack sections of `CLAUDE.md`, and LNK-5's issue (`https://app.todoist.com/app/task/6j8VR4Fvm76rWxGj`) for the `requireUser` coordination point.
 
@@ -41,92 +41,74 @@
 
 ---
 
-### Task 1: Move worker tests onto `@cloudflare/vitest-pool-workers`
+### Task 1: Move worker tests onto `@cloudflare/vitest-plugin` — COMPLETE, updated below to match what actually shipped
 
 D1 (and the slug-collision logic in particular) is worth testing against a real database rather than a hand-mocked `D1Database`. This task only swaps the test runtime; it changes no application code and no existing test file.
 
-**Files:**
-- Modify: `package.json` (new devDependency)
-- Modify: `vitest.config.ts` (the `worker` project becomes a path reference instead of an inline object)
-- Modify: `tsconfig.worker.json` (add `@cloudflare/vitest-pool-workers` to `types`)
-- Create: `worker/vitest.config.ts`
-- Create: `worker/test/apply-migrations.ts`
+> **Post-implementation note:** the brief originally named `@cloudflare/vitest-pool-workers`. That package is deprecated upstream, renamed to `@cloudflare/vitest-plugin`, and its last release bundles a `workerd` too old to start against this project's `compatibility_date: "2026-12-01"` — it fails before any test runs. The implementer installed `@cloudflare/vitest-plugin@^1.11.3` instead (same maintainers, same purpose, actively updated) and adapted the config/API shape accordingly (ruling recorded in the SDD ledger). **Every task below this point that imports from `cloudflare:test` must account for this:** the package's `cloudflare:test` module has no `ProvidedEnv` augmentation, so `env` there is typed as an empty `Cloudflare.Env` — any test file that does `import { env } from 'cloudflare:test'` and then calls `env.DB`/`env.COVERS` needs a local cast, e.g. `import { env as rawEnv } from 'cloudflare:test'; import type { Env } from '<path to worker/lib/env.ts>'; const env = rawEnv as unknown as Env;`. This plan's remaining task texts have been updated with that cast everywhere they use `env` this way.
+
+**Files (as actually changed):**
+- Modified: `package.json` / `package-lock.json` — new devDependency `@cloudflare/vitest-plugin: ^1.11.3` (no other dependency versions changed)
+- Modified: `vitest.config.ts` — the `worker` project is now the path reference `'./worker/vitest.config.ts'`
+- Modified: `tsconfig.worker.json` — added `@cloudflare/vitest-plugin/types` to `types`
+- Created: `worker/vitest.config.ts`
+- Created: `worker/test/apply-migrations.ts`
 
 **Interfaces:**
-- Produces: a `worker` Vitest project that runs inside real `workerd`/Miniflare, with `env.DB` and `env.COVERS` as real bindings, and any D1 migrations under `migrations/` applied before each test file runs. Later tasks import `{ env } from 'cloudflare:test'` to get those real bindings.
+- Produces: a `worker` Vitest project that runs inside real `workerd`/Miniflare, with `env.DB` and `env.COVERS` as real bindings, and any D1 migrations under `migrations/` applied before each test file runs. Later tasks import `{ env } from 'cloudflare:test'` to get those real bindings, **cast as described in the note above**.
 
-- [ ] **Step 1: Install the dependency**
+- [x] **Step 1: Install the dependency** — `@cloudflare/vitest-plugin@^1.11.3` (see note above for why, not the brief's original package name).
 
-```bash
-npm install -D @cloudflare/vitest-pool-workers
-```
-
-If npm reports a peer-dependency conflict with the installed `vitest` version, install whatever `vitest` version `@cloudflare/vitest-pool-workers`'s `peerDependencies` require instead of forcing with `--legacy-peer-deps`, and say so in the PR.
-
-- [ ] **Step 2: Create `worker/vitest.config.ts`**
+- [x] **Step 2: `worker/vitest.config.ts`**, as built:
 
 ```ts
 import path from 'node:path';
-import { defineWorkersConfig, readD1Migrations } from '@cloudflare/vitest-pool-workers/config';
+import { defineConfig } from 'vitest/config';
+import { cloudflareTest, readD1Migrations } from '@cloudflare/vitest-plugin';
 
-export default defineWorkersConfig(async () => {
-  const migrations = await readD1Migrations(path.join(__dirname, '../migrations'));
+export default defineConfig(async () => {
+  const migrations = await readD1Migrations(path.join(import.meta.dirname, '../migrations'));
   return {
+    plugins: [
+      cloudflareTest({
+        wrangler: { configPath: '../wrangler.jsonc' },
+        miniflare: { bindings: { TEST_MIGRATIONS: migrations, APP_ENV: 'test' } },
+      }),
+    ],
     test: {
       name: 'worker',
       include: ['**/*.test.ts'],
       setupFiles: ['./test/apply-migrations.ts'],
-      poolOptions: {
-        workers: {
-          wrangler: { configPath: '../wrangler.jsonc' },
-          miniflare: {
-            bindings: { TEST_MIGRATIONS: migrations, APP_ENV: 'test' },
-          },
-        },
-      },
     },
   };
 });
 ```
 
-If `readD1Migrations`/`applyD1Migrations` aren't exported under those names in the installed version, check `node_modules/@cloudflare/vitest-pool-workers/config.d.ts` for the current names and adjust both this file and Step 3.
-
-- [ ] **Step 3: Create `worker/test/apply-migrations.ts`**
+- [x] **Step 3: `worker/test/apply-migrations.ts`**, as built — corrected by Task 2 (see that task's Deviation #1): a `setupFiles` entry only *imports* the module, it never calls an exported function, so the original `export default async function setup() { ... }` shape silently never ran. Every D1 query across every worker test file was hitting a tableless database until Task 2's own tests exposed it. Fixed to top-level `await`:
 
 ```ts
-import { env } from 'cloudflare:test';
-import { applyD1Migrations, type D1Migration } from '@cloudflare/vitest-pool-workers/config';
+import { env, applyD1Migrations, type D1Migration } from 'cloudflare:test';
 
-declare module 'cloudflare:test' {
-  interface ProvidedEnv {
-    TEST_MIGRATIONS: D1Migration[];
-  }
+interface TestEnv {
+  DB: D1Database;
+  TEST_MIGRATIONS: D1Migration[];
 }
 
-export default async function setup() {
-  await applyD1Migrations(env.DB, env.TEST_MIGRATIONS);
-}
+const { DB, TEST_MIGRATIONS } = env as unknown as TestEnv;
+await applyD1Migrations(DB, TEST_MIGRATIONS);
 ```
 
-- [ ] **Step 4: Point the root config at it**
+> **Second post-implementation note (from Task 2):** this installed `@cloudflare/vitest-plugin` version does **not** reset D1/KV storage between individual `it()` blocks within one test file — only between test *files* — despite its README's claim of per-test isolation. (This matches the pre-flight ledger's ruling that the plan doesn't rely on per-test isolation — but the pre-flight scan missed that Task 2's own `db.test.ts` *does* reuse a fixed id (`'link_1'`) across two separate `describe` blocks via a shared `seedLink()` helper's default, which collides without a fix.) Task 2 added a top-level `beforeEach` in every test file it seeds D1/KV fixtures into (`db.test.ts`: `DELETE FROM links`; `redirect.test.ts`: same; `cover.test.ts`: same plus `env.COVERS.delete('fixtures/demo.png')`). **Any later task that seeds D1/KV rows with a fixed id/slug/key reused across more than one `it()` in the same file needs the same `beforeEach` cleanup.** Tasks 4-6 build `worker/routes/links.test.ts` incrementally; their planned tests use freshly-generated ids/slugs per call (no fixed literals reused across tests), so this plan has not added the same cleanup there — but double-check this still holds as that file grows, since storage persists for the file's whole run.
 
-In `vitest.config.ts`, replace the inline `worker` project object (`{ test: { name: 'worker', environment: 'node', ... } }`) with the string `'./worker/vitest.config.ts'` in the `projects` array. Delete the now-stale comment about the worker project running in plain `node` — it runs in real `workerd` now.
+- [x] **Step 4:** `vitest.config.ts`'s `projects` array points at `'./worker/vitest.config.ts'`.
 
-- [ ] **Step 5: Add the ambient types**
+- [x] **Step 5:** `tsconfig.worker.json`'s `types` array includes `@cloudflare/vitest-plugin/types` (not a bare `@cloudflare/vitest-plugin` — the ambient `cloudflare:test` types live on that subpath).
 
-In `tsconfig.worker.json`, add `"@cloudflare/vitest-pool-workers"` to the `types` array (alongside `@cloudflare/workers-types` and `vitest/globals`) so `cloudflare:test` resolves.
+- [x] **Step 6:** `npm test` — 7 test files, 42 tests, all pass; zero existing test files touched.
 
-- [ ] **Step 6: Run the full existing suite and confirm nothing broke**
+- [x] **Step 7: Commit**
 
-Run: `npm test`
-Expected: PASS — every existing test in `worker/lib/bots.test.ts`, `worker/lib/card-html.test.ts`, `worker/lib/links.test.ts`, `worker/routes/cover.test.ts`, `worker/routes/redirect.test.ts`, `worker/index.test.ts`, and the `spa` project, with zero test-file changes.
-
-- [ ] **Step 7: Commit**
-
-```bash
-git add package.json package-lock.json vitest.config.ts tsconfig.worker.json worker/vitest.config.ts worker/test/apply-migrations.ts
-git commit -m "LNK-4: run worker tests under vitest-pool-workers for real D1"
-```
+Commit `62511cf2d412ce8e73fa47894a8ae943c569417b` — "LNK-4: run worker tests under vitest-pool-workers for real D1" (subject text kept from the brief; it still accurately describes the outcome).
 
 ---
 
@@ -203,9 +185,15 @@ The `COALESCE(domain, '')` expression index is what makes `(domain, slug)` uniqu
 - [ ] **Step 2: Write the failing tests for reads and slug helpers**
 
 ```ts
-import { env } from 'cloudflare:test';
+import { env as rawEnv } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import type { Env } from './env';
 import { getLink, getLinkById, isReservedSlug, RESERVED_SLUGS } from './db';
+
+// `cloudflare:test`'s `env` has no ambient binding types under
+// @cloudflare/vitest-plugin (no `ProvidedEnv` augmentation) — cast to this
+// project's own `Env` (worker/lib/env.ts), the single source of truth.
+const env = rawEnv as unknown as Env;
 
 async function seedLink(overrides: Partial<Record<string, unknown>> = {}) {
   const row = {
@@ -375,9 +363,9 @@ Expected: PASS.
 
 In `worker/routes/redirect.ts` and `worker/routes/cover.ts`, change `import { getLink } from '../lib/links'` to `import { getLink } from '../lib/db'`, and `getLink(c.req.param('slug'))` to `getLink(c.env, c.req.param('slug'))`. Delete `worker/lib/links.ts` and `worker/lib/links.test.ts`.
 
-In `worker/routes/redirect.test.ts`, replace the hand-built `const env = {} as Env` with real `env` from `cloudflare:test`, and in a top-level `beforeEach`, seed both fixtures it uses into `env.DB` with the same raw `INSERT` shown in Task 2 Step 2's `seedLink`: `demo` (`status: 'active'`, `destination_url: 'https://cal.com/demo'`, `cover_key: 'fixtures/demo.png'`, `cover_version: 1`) and `demo-disabled` (same shape, `status: 'disabled'`). `nope` stays unseeded — that's what makes the 404 test exercise a real miss.
+In `worker/routes/redirect.test.ts`, replace the hand-built `const env = {} as Env` with real `env` from `cloudflare:test`, cast the same way as Task 2 Step 2 (`import { env as rawEnv } from 'cloudflare:test'; const env = rawEnv as unknown as Env;`, using the existing `Env` import from `../lib/env`), and in a top-level `beforeEach`, seed both fixtures it uses into `env.DB` with the same raw `INSERT` shown in Task 2 Step 2's `seedLink`: `demo` (`status: 'active'`, `destination_url: 'https://cal.com/demo'`, `cover_key: 'fixtures/demo.png'`, `cover_version: 1`) and `demo-disabled` (same shape, `status: 'disabled'`). `nope` stays unseeded — that's what makes the 404 test exercise a real miss.
 
-In `worker/routes/cover.test.ts`, drop the `envWithCovers` helper and import real `env` from `cloudflare:test`. It has three cases; seed D1/KV per case, not uniformly:
+In `worker/routes/cover.test.ts`, drop the `envWithCovers` helper and import real `env` from `cloudflare:test`, cast the same way (`import { env as rawEnv } from 'cloudflare:test'; const env = rawEnv as unknown as Env;`). It has three cases; seed D1/KV per case, not uniformly:
 - *"serves the cover bytes..."*: seed `demo` into `env.DB` (as above) **and** put its bytes into KV: `await env.COVERS.put('fixtures/demo.png', new Uint8Array([1, 2, 3]).buffer, { metadata: { contentType: 'image/png' } });`.
 - *"404s when the slug has no fixture"*: seed nothing — `does-not-exist` has no D1 row, so `getLink` already returns `null` before KV is ever touched.
 - *"404s when the fixture exists but the KV entry is missing"*: seed `demo` into `env.DB` (so `getLink` succeeds) but do **not** call `env.COVERS.put` — the point of this case is a D1 hit with a KV miss.
@@ -494,11 +482,15 @@ Add a one-line comment: `userId` is set by LNK-5's `requireUser` middleware once
 - [ ] **Step 3: Write the failing tests**
 
 ```ts
-import { env } from 'cloudflare:test';
+import { env as rawEnv } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { Hono } from 'hono';
-import type { AppBindings } from '../lib/env';
+import type { AppBindings, Env } from '../lib/env';
 import { links } from './links';
+
+// Cast as in Task 2 Step 2 — @cloudflare/vitest-plugin's `cloudflare:test`
+// has no ambient binding types.
+const env = rawEnv as unknown as Env;
 
 function appAs(userId: string | undefined) {
   const app = new Hono<AppBindings>();
@@ -787,6 +779,8 @@ git commit -m "LNK-4: add POST /api/covers upload endpoint"
 - Produces: `GET /api/unfurl?url=` on the same `links` router, returning `{ title: string | null, description: string | null, image: string | null }`.
 
 - [ ] **Step 1: Write the failing tests**
+
+Task 1 switched the worker test project from the brief's original `@cloudflare/vitest-pool-workers` to `@cloudflare/vitest-plugin` (see Task 1's post-implementation note) — confirm `fetchMock` is still exported from `cloudflare:test` under that package before writing these tests (`grep -r fetchMock node_modules/@cloudflare/vitest-plugin`); if it moved or was renamed, adjust the import accordingly and note it in your report. The intercept API below (`fetchMock.get(...).intercept(...).reply(...)`, `activate()`, `assertNoPendingInterceptors()`) is undici's `MockAgent` shape, which `@cloudflare/vitest-pool-workers` re-exported as-is — check it's unchanged in the renamed package too.
 
 ```ts
 import { fetchMock } from 'cloudflare:test';
