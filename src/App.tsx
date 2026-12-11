@@ -1,5 +1,5 @@
-import { Home } from '@/features/home/Home';
+import { Editor } from '@/features/editor/Editor';
 
 export function App() {
-  return <Home />;
+  return <Editor />;
 }
