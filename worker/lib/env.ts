@@ -6,8 +6,12 @@
 export interface Env {
   /** D1: links, users, click events. Migrations live in `migrations/`. */
   DB: D1Database;
-  /** R2: rendered 1200x630 cover PNGs. */
-  COVERS: R2Bucket;
+  /**
+   * Rendered 1200x630 cover PNGs. KV for now (free, no payment method
+   * needed); R2 is the better long-term fit for binary blobs. Swapping back
+   * means changing this to `R2Bucket` and updating `worker/lib/covers.ts`.
+   */
+  COVERS: KVNamespace;
   /** Static assets binding injected by Cloudflare Static Assets. */
   ASSETS: Fetcher;
   APP_ENV: string;

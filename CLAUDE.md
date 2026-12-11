@@ -14,7 +14,7 @@ paste into a DM stops looking like a raw URL and starts looking like it came fro
 The full concept, competitor teardown and open questions live in `link-app.md` (outside this
 repo — ask Ahmed for it rather than guessing at product decisions).
 
-## The two rules that define the product
+## The rules that define the product
 
 ### 1. The redirect rule
 
@@ -49,6 +49,27 @@ card needs must be in the first HTML response, server-rendered by the Worker.
 
 LNK-3 is the gate test for all of this: if the card does not render in a real X DM, stop and
 rethink before building further.
+
+### 3. The trust rule
+
+**(Decided 2026-12-11.)** Trust is the #1 risk: the sender has to be comfortable sending the
+link, and the receiver comfortable clicking it. An unknown domain wrapping a link reads as a
+shortener or phishing. These fixes are core product, not extras:
+
+- **Custom domains are the paid tier.** A user points their own subdomain (`go.theirname.com`) at
+  Linqlet with one CNAME, via Cloudflare for SaaS custom hostnames. Never `user.linqlet.com` — X
+  still renders `linqlet.com` as the domain either way — and never the user's root domain. Free
+  plan is `linqlet.com/slug`. Pricing is anchored on custom domains, not feature gates elsewhere.
+- **Every cover shows a destination badge by default** (e.g. `cal.com/ahmed`), so the receiver
+  sees what they're actually clicking before they click it.
+- **Slugs are readable and user-chosen** (`/book-a-call`), falling back to random base62 only when
+  the user doesn't set one. Slugs are unique per `(domain, slug)`, not globally — the `links`
+  table has a nullable `domain` column for this.
+- **Appending `+` to a link shows a plain preview page** with the destination and the creator,
+  instead of redirecting. This is the one deliberate exception to the no-interstitial rule in
+  §1 — it's opt-in by the person following the link, not something Linqlet shows by default.
+- **Strict destination allow-list.** Wrapping arbitrary URLs is how this becomes a phishing or
+  shortener-abuse vector; destinations are checked against an allow-list, not accepted freely.
 
 ## Stack (settled — do not re-litigate)
 
