@@ -48,7 +48,7 @@ These fixes are core to the product, not extras:
 ### How it works for the user
 
 1. Paste the destination URL.
-2. Upload a cover or design one in a simple editor, then set the title and description.
+2. Upload a cover photo and crop it, then set the title and description.
 3. Get a short link.
 4. Share it. People see the card, and clicking it redirects to the original link.
 
@@ -118,7 +118,7 @@ These fixes are core to the product, not extras:
 
 **The gap (revised twice):** Prelinq already wraps any link **and** has an editor, built around animated GIF effects. "We have an editor" is not a wedge. What's still open:
 
-1. **Taste and branding, not effects.** Their output looks generic and techy. Nobody offers personal or brand covers: your face, name, logo and offer, laid out well, in one click.
+1. **Taste and branding, not effects.** Their output looks generic and techy. Nobody offers personal or brand covers: your face, name, logo and offer, laid out well, in one click. (For now a cover is just your own photo; templates come back later, see the decisions log.)
 2. **The outreach use case.** Prelinq targets marketers and affiliates broadcasting links. Nobody owns 1:1 sharing: X DMs, cold outreach, Cal links, proposals. Prelinq doesn't mention X DMs at all.
 3. **Custom domain from day one.** Prelinq hasn't shipped it. In 1:1 outreach, "prelinq.com" on your card looks like a third-party tool, while your own domain looks like you.
 
@@ -157,9 +157,10 @@ Solving abuse is table stakes, not the value. Users won't pay because links are 
 
 ## 5. MVP scope
 
-- Paste URL → upload cover → title and description → pick a readable slug (random fallback) → link
+- Paste URL → upload a cover photo (required) → title and description → pick a readable slug (random fallback) → link
 - Instant redirect, no interstitial page (the opt-in "+" preview page is the only exception)
 - Destination badge on every cover by default
+- No templates, filters or text on covers in the MVP: a cover is a photo you crop (LNK-17)
 - Works reliably on X (posts **and** DMs)
 - Allow-listed destinations only
 - Clean and fast, no bloated dashboard
@@ -171,7 +172,7 @@ launch with payments; the data model is ready for them from LNK-4.
 
 - **Cloudflare Workers** (edge, fast redirects, cheap) + D1 for links. Cover storage: see `CLAUDE.md` for the current binding.
 - Custom domains via **Cloudflare for SaaS custom hostnames** (first 100 free). The Worker resolves a link by `(Host, slug)`.
-- The cover editor is client-side and exports a 1200×630 PNG.
+- The cover step is client-side: crop a photo, export a 1200×630 PNG.
 
 ---
 
@@ -192,7 +193,7 @@ comfortable clicking.
 Price, link limits and anything else on the paid tier are still open. The trust basics (badge,
 readable slugs, "+" preview) stay free: they protect the shared domain.
 
-**Reference model:** Prelinq's active-link subscription (Free 5 links with 14-day expiry → $8 for 50 links → $24 unlimited). Copying it as-is makes us a clone. Pricing should follow the wedge: charge for the **editor** (templates, brand kit, premium covers), not only for link count.
+**Reference model:** Prelinq's active-link subscription (Free 5 links with 14-day expiry → $8 for 50 links → $24 unlimited). Copying it as-is makes us a clone. Pricing should follow the wedge: charge for the **editor** (templates when they return, premium covers), not only for link count.
 
 Options to weigh:
 
@@ -231,6 +232,7 @@ Questions:
 - **2026-12-11:** LNK-3 passed: the card renders in a real X DM.
 - **2026-12-11:** Trust is the #1 risk. Fixes, all core: custom subdomain via Cloudflare for SaaS as the paid tier (not `user.linqlet.com`, not root domains; LNK-15), destination badge on every cover (LNK-6), readable user-chosen slugs unique per `(domain, slug)` with a nullable `domain` column from day one (LNK-4), the "+" preview page (LNK-9), strict allow-list. Free plan = `linqlet.com/slug`.
 - **2026-12-12:** LNK-8 brand kit is built as the seller profile (name, X handle, one-line headline, photo, logo, accent, light/dark), keyed by user, so future offer cards can read from it. LNK-9 safety: Google Web Risk on create/edit plus a daily re-check, per-user rate limits, a public `/report/:slug` page and an `ADMIN_EMAILS` kill switch. The "+" preview page is not part of this PR.
+- **2026-12-12:** LNK-17: templates are too complex for now and the brand kit is removed completely (not hidden; the `brand_kits` table is dropped). A cover is just a photo you upload and crop, with the destination badge on top (on by default, can be hidden, text not editable). A cover is required to create a link. Old template covers show their current image and are replaced by a photo when edited. The only personal info kept is the account itself (name, photo, email), handled in LNK-16's Settings. Templates and samples return later as their own feature. This supersedes the LNK-8 entry above. Out of scope: new templates, filters, text on covers, using the destination's own og:image.
 
 ---
 

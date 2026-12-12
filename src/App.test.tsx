@@ -7,19 +7,6 @@ const ME = {
   providers: { google: true, emailOtp: true },
 };
 
-const KIT = {
-  name: 'Ahmed Walid',
-  handle: 'ahmed',
-  headline: 'I design landing pages',
-  avatarKey: null,
-  logoKey: null,
-  avatarUrl: null,
-  logoUrl: null,
-  accentColor: '#16a34a',
-  theme: 'light',
-  updatedAt: '2026-12-12T00:00:00.000Z',
-};
-
 function mockApi(routes: Record<string, unknown>) {
   vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
     const path = String(input);
@@ -34,7 +21,6 @@ function mockApi(routes: Record<string, unknown>) {
 describe('App', () => {
   afterEach(() => {
     vi.restoreAllMocks();
-    window.localStorage.clear();
   });
 
   it('shows sign-in when signed out, with Google only when configured', async () => {
@@ -47,7 +33,6 @@ describe('App', () => {
   it('lands on the links dashboard when signed in, and its empty state leads into create', async () => {
     mockApi({
       '/api/me': ME,
-      '/api/brand-kit': { kit: KIT, profile: { name: 'Ahmed', image: null } },
       '/api/links': { links: [] },
     });
     render(<App />);
@@ -56,25 +41,17 @@ describe('App', () => {
     expect(screen.getByText('a@example.com')).toBeInTheDocument();
   });
 
-  it('offers brand kit setup on first run, prefilled from the profile, and can skip it', async () => {
-    mockApi({
-      '/api/me': ME,
-      '/api/brand-kit': { kit: null, profile: { name: 'Ahmed G', image: null } },
-      '/api/links': { links: [] },
-    });
+  it('has no brand kit: nothing to set up, and no menu item for it', async () => {
+    mockApi({ '/api/me': ME, '/api/links': { links: [] } });
     render(<App />);
-    expect(await screen.findByText('Set up your brand kit')).toBeInTheDocument();
-    expect(screen.getByLabelText('Your name')).toHaveValue('Ahmed G');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
     expect(await screen.findByText('Your links live here')).toBeInTheDocument();
-    expect(window.localStorage.getItem('linqlet.brandKitSkipped')).toBe('1');
+    expect(screen.queryByText(/brand kit/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Brand kit' })).not.toBeInTheDocument();
   });
 
   it('shows Reports in the menu only for admins', async () => {
     mockApi({
       '/api/me': { ...ME, isAdmin: true },
-      '/api/brand-kit': { kit: KIT, profile: { name: 'Ahmed', image: null } },
     });
     render(<App />);
     expect(await screen.findByRole('button', { name: 'Reports' })).toBeInTheDocument();

@@ -38,6 +38,21 @@ async function signIn(email: string): Promise<string> {
   return token!;
 }
 
+/** Uploads a tiny cover as the signed-in user: a link can't be created without one. */
+async function uploadCover(cookie: string): Promise<string> {
+  const res = await app.request(
+    `${ORIGIN}/api/covers`,
+    {
+      method: 'POST',
+      headers: { 'content-type': 'image/png', origin: ORIGIN, cookie },
+      body: new Uint8Array([1, 2]),
+    },
+    env,
+  );
+  expect(res.status).toBe(201);
+  return (await res.json<{ coverKey: string }>()).coverKey;
+}
+
 function get(path: string, cookie?: string) {
   return app.request(`${ORIGIN}${path}`, { headers: cookie ? { cookie } : {} }, env);
 }
@@ -66,7 +81,11 @@ describe('auth', () => {
     const { user } = await me.json<{ user: { email: string } | null }>();
     expect(user?.email).toBe('ahmed@example.com');
 
-    const created = await post('/api/links', { destinationUrl: 'https://cal.com/ahmed' }, cookie);
+    const created = await post(
+      '/api/links',
+      { destinationUrl: 'https://cal.com/ahmed', coverKey: await uploadCover(cookie) },
+      cookie,
+    );
     expect(created.status).toBe(201);
     const list = await get('/api/links', cookie);
     const { links } = await list.json<{ links: { destinationUrl: string }[] }>();
@@ -90,7 +109,11 @@ describe('auth', () => {
     const cookie = await signIn('leaver@example.com');
     const created = await post(
       '/api/links',
-      { destinationUrl: 'https://cal.com/leaver', slug: 'leaver' },
+      {
+        destinationUrl: 'https://cal.com/leaver',
+        slug: 'leaver',
+        coverKey: await uploadCover(cookie),
+      },
       cookie,
     );
     expect(created.status).toBe(201);

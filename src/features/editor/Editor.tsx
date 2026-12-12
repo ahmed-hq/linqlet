@@ -1,157 +1,43 @@
-import { useRef, useState, type ReactNode } from 'react';
+import { useRef, useState } from 'react';
 import { Artboard } from './Artboard';
 import { downloadBlob } from './download';
 import { exportCover } from './exportCover';
-import { FieldsPanel } from './FieldsPanel';
+import { ImageCropper } from './ImageCropper';
+import { PhotoDropzone } from './PhotoDropzone';
 import { PreviewFrames } from './PreviewFrames';
 import { renderArtboardToBlob } from './renderArtboardToBlob';
-import { BookACall } from '../templates/BookACall';
-import { Intro } from '../templates/Intro';
+import { ARTBOARD_HEIGHT, ARTBOARD_WIDTH } from '../templates/constants';
 import { PlainUpload } from '../templates/PlainUpload';
-import { Product } from '../templates/Product';
-import { Proposal } from '../templates/Proposal';
-import { TEMPLATE_IDS, templateRegistry } from '../templates/registry';
-import type { TemplateFieldsMap, TemplateId, Theme } from '../templates/types';
-
-type FieldsState = { [Id in TemplateId]: TemplateFieldsMap[Id] };
+import type { PlainUploadFields } from '../templates/types';
 
 /**
- * The parts of the brand kit (LNK-8) a cover starts from. Every template
- * picks up what it has a slot for; edits in the editor never write back.
+ * What the editor saves alongside a cover so it can be reopened later
+ * (LNK-10). Covers made before LNK-17 may name another template; only
+ * `plain-upload` designs reopen.
  */
-export interface BrandDefaults {
-  name: string;
-  headline: string | null;
-  avatarUrl: string | null;
-  logoUrl: string | null;
-  accentColor: string;
-  theme: Theme;
-}
-
-function applyBrand<T extends TemplateFieldsMap[TemplateId]>(fields: T, brand: BrandDefaults): T {
-  const next: T = {
-    ...fields,
-    accentColor: brand.accentColor,
-    theme: brand.theme,
-    logo: brand.logoUrl ? { url: brand.logoUrl, visible: true } : null,
-  };
-  if ('name' in next && brand.name) next.name = brand.name;
-  if ('avatarUrl' in next) next.avatarUrl = brand.avatarUrl;
-  if ('offer' in next && brand.headline) next.offer = brand.headline;
-  return next;
-}
-
-function createInitialFields(destinationLabel?: string, brand?: BrandDefaults): FieldsState {
-  return Object.fromEntries(
-    TEMPLATE_IDS.map((id) => {
-      let fields = templateRegistry[id].createDefaultFields();
-      if (destinationLabel) fields.destination = { ...fields.destination, label: destinationLabel };
-      if (brand) fields = applyBrand(fields, brand);
-      return [id, fields];
-    }),
-  ) as FieldsState;
-}
-
-/** What the editor saves alongside a cover so it can be reopened later (LNK-10). */
 export interface SavedDesign {
   templateId: string;
   fields: Record<string, unknown>;
 }
 
-function isTemplateId(id: string): id is TemplateId {
-  return (TEMPLATE_IDS as readonly string[]).includes(id);
-}
+const PHOTO_DESIGN_ID = 'plain-upload';
 
-/**
- * Restores a saved design over fresh defaults. Saved fields win; anything a
- * template gained since the design was saved falls back to its default, and
- * an unknown template (or no design) starts from scratch.
- */
-function createInitialState(
-  destinationLabel: string | undefined,
-  brand: BrandDefaults | undefined,
-  initialDesign: SavedDesign | null | undefined,
-): { templateId: TemplateId; fields: FieldsState } {
-  const fields = createInitialFields(destinationLabel, brand);
-  if (!initialDesign || !isTemplateId(initialDesign.templateId)) {
-    return { templateId: 'intro', fields };
-  }
-  const id = initialDesign.templateId;
-  return {
-    templateId: id,
-    fields: { ...fields, [id]: { ...fields[id], ...initialDesign.fields } },
-  };
-}
-
-function renderArtboardContent(templateId: TemplateId, fields: FieldsState): ReactNode {
-  switch (templateId) {
-    case 'intro':
-      return <Intro fields={fields.intro} />;
-    case 'book-a-call':
-      return <BookACall fields={fields['book-a-call']} />;
-    case 'proposal':
-      return <Proposal fields={fields.proposal} />;
-    case 'product':
-      return <Product fields={fields.product} />;
-    case 'plain-upload':
-      return <PlainUpload fields={fields['plain-upload']} />;
-  }
-}
-
-function renderFieldsPanel(
-  templateId: TemplateId,
-  fields: FieldsState,
-  setFields: (next: FieldsState) => void,
-): ReactNode {
-  switch (templateId) {
-    case 'intro':
-      return (
-        <FieldsPanel
-          templateId="intro"
-          fields={fields.intro}
-          onChange={(next) => setFields({ ...fields, intro: next })}
-        />
-      );
-    case 'book-a-call':
-      return (
-        <FieldsPanel
-          templateId="book-a-call"
-          fields={fields['book-a-call']}
-          onChange={(next) => setFields({ ...fields, 'book-a-call': next })}
-        />
-      );
-    case 'proposal':
-      return (
-        <FieldsPanel
-          templateId="proposal"
-          fields={fields.proposal}
-          onChange={(next) => setFields({ ...fields, proposal: next })}
-        />
-      );
-    case 'product':
-      return (
-        <FieldsPanel
-          templateId="product"
-          fields={fields.product}
-          onChange={(next) => setFields({ ...fields, product: next })}
-        />
-      );
-    case 'plain-upload':
-      return (
-        <FieldsPanel
-          templateId="plain-upload"
-          fields={fields['plain-upload']}
-          onChange={(next) => setFields({ ...fields, 'plain-upload': next })}
-        />
-      );
-  }
+/** The photo and badge setting out of a saved design, or nothing if it isn't one we can reopen. */
+function restoreDesign(
+  design: SavedDesign | null | undefined,
+): { imageUrl: string; badgeVisible: boolean } | null {
+  if (design?.templateId !== PHOTO_DESIGN_ID) return null;
+  const { imageUrl, destination } = design.fields;
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('data:image/')) return null;
+  const visible = (destination as { visible?: unknown } | undefined)?.visible;
+  return { imageUrl, badgeVisible: visible !== false };
 }
 
 const ARTBOARD_DISPLAY_WIDTH = 480;
 const DEFAULT_DOMAIN = 'linqlet.com';
 
 export interface EditorProps {
-  /** Prefills every template's destination badge (CLAUDE.md §3), e.g. `cal.com/ahmed`. */
+  /** The destination badge text (CLAUDE.md §3), e.g. `cal.com/ahmed`. Not editable: it can't lie. */
   destinationLabel?: string;
   /** The domain shown under the platform previews. */
   domain?: string;
@@ -164,38 +50,57 @@ export interface EditorProps {
   submitLabel?: string;
   /** The button label while `onSubmit` runs. */
   busyLabel?: string;
-  /** Brand kit defaults for every template (LNK-8). */
-  brand?: BrandDefaults;
-  /** Reopens a saved cover (LNK-10): its template and fields replace the defaults. */
+  /** Reopens a saved cover (LNK-10): its photo and badge setting replace the empty state. */
   initialDesign?: SavedDesign | null;
+  /**
+   * An existing cover with no photo to reopen (made with an old template). It is
+   * shown until the user picks a photo to replace it.
+   */
+  currentCoverUrl?: string;
 }
 
 export function Editor({
-  destinationLabel,
+  destinationLabel = 'yourdomain.com/destination',
   domain = DEFAULT_DOMAIN,
   onSubmit,
   submitLabel = 'Export PNG',
   busyLabel = 'Creating…',
-  brand,
   initialDesign,
+  currentCoverUrl,
 }: EditorProps = {}) {
-  const [initial] = useState(() => createInitialState(destinationLabel, brand, initialDesign));
-  const [templateId, setTemplateId] = useState<TemplateId>(initial.templateId);
-  const [fields, setFields] = useState<FieldsState>(initial.fields);
+  const [restored] = useState(() => restoreDesign(initialDesign));
+  const [imageUrl, setImageUrl] = useState<string | null>(restored?.imageUrl ?? null);
+  const [badgeVisible, setBadgeVisible] = useState(restored?.badgeVisible ?? true);
+  const [rawSrc, setRawSrc] = useState<string | null>(null);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
 
+  const fields: PlainUploadFields | null = imageUrl
+    ? { imageUrl, destination: { label: destinationLabel, visible: badgeVisible } }
+    : null;
+
+  function pickFile(file: File) {
+    setRawSrc(URL.createObjectURL(file));
+  }
+
+  function closeCropper() {
+    if (rawSrc) URL.revokeObjectURL(rawSrc);
+    setRawSrc(null);
+  }
+
   async function handleExport() {
-    if (!artboardRef.current) return;
+    if (!artboardRef.current || !fields) return;
     setIsExporting(true);
     setExportError(null);
     try {
       const blob = await exportCover({ render: renderArtboardToBlob(artboardRef.current) });
       if (onSubmit) {
-        const fieldsForTemplate = fields[templateId] as unknown as Record<string, unknown>;
-        await onSubmit(blob, { templateId, fields: fieldsForTemplate });
-      } else downloadBlob(blob, `${templateId}-cover.png`);
+        await onSubmit(blob, {
+          templateId: PHOTO_DESIGN_ID,
+          fields: { imageUrl: fields.imageUrl, destination: fields.destination },
+        });
+      } else downloadBlob(blob, 'cover.png');
     } catch (error) {
       setExportError(error instanceof Error ? error.message : 'Export failed.');
     } finally {
@@ -203,45 +108,66 @@ export function Editor({
     }
   }
 
+  if (rawSrc) {
+    return (
+      <div className="editor">
+        <ImageCropper
+          src={rawSrc}
+          aspect={ARTBOARD_WIDTH / ARTBOARD_HEIGHT}
+          outputWidth={ARTBOARD_WIDTH}
+          outputHeight={ARTBOARD_HEIGHT}
+          onCropped={(dataUrl) => {
+            closeCropper();
+            setImageUrl(dataUrl);
+          }}
+          onCancel={closeCropper}
+        />
+      </div>
+    );
+  }
+
+  if (!fields) {
+    return (
+      <div className="editor">
+        {currentCoverUrl && (
+          <figure className="current-cover">
+            <img src={currentCoverUrl} alt="Current cover" width={ARTBOARD_DISPLAY_WIDTH} />
+            <figcaption className="muted small">Choose a photo to replace this cover.</figcaption>
+          </figure>
+        )}
+        <PhotoDropzone onFile={pickFile} />
+      </div>
+    );
+  }
+
   return (
     <div className="editor">
-      <fieldset className="template-picker">
-        <legend>Template</legend>
-        {TEMPLATE_IDS.map((id) => (
-          <label key={id}>
+      <div className="editor-canvas">
+        <Artboard displayWidth={ARTBOARD_DISPLAY_WIDTH} ref={artboardRef}>
+          <PlainUpload fields={fields} />
+        </Artboard>
+        <div className="editor-actions">
+          <PhotoDropzone compact onFile={pickFile} />
+          <label className="check">
             <input
-              type="radio"
-              name="template"
-              value={id}
-              checked={templateId === id}
-              onChange={() => setTemplateId(id)}
+              type="checkbox"
+              checked={badgeVisible}
+              onChange={(event) => setBadgeVisible(event.target.checked)}
             />
-            {templateRegistry[id].label}
+            Show where the link goes ({destinationLabel})
           </label>
-        ))}
-      </fieldset>
-
-      <div className="editor-body">
-        <div className="editor-fields">{renderFieldsPanel(templateId, fields, setFields)}</div>
-        <div className="editor-canvas">
-          <Artboard displayWidth={ARTBOARD_DISPLAY_WIDTH} ref={artboardRef}>
-            {renderArtboardContent(templateId, fields)}
-          </Artboard>
-          <button type="button" className="primary" onClick={handleExport} disabled={isExporting}>
-            {isExporting && onSubmit ? busyLabel : submitLabel}
-          </button>
-          {exportError && (
-            <p role="alert" className="error">
-              {exportError}
-            </p>
-          )}
         </div>
+        <button type="button" className="primary" onClick={handleExport} disabled={isExporting}>
+          {isExporting && onSubmit ? busyLabel : submitLabel}
+        </button>
+        {exportError && (
+          <p role="alert" className="error">
+            {exportError}
+          </p>
+        )}
       </div>
 
-      <PreviewFrames
-        domain={domain}
-        renderCover={() => renderArtboardContent(templateId, fields)}
-      />
+      <PreviewFrames domain={domain} renderCover={() => <PlainUpload fields={fields} />} />
     </div>
   );
 }

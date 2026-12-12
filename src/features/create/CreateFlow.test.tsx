@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { CreateFlow } from './CreateFlow';
 import * as exportCoverModule from '@/features/editor/exportCover';
 
+vi.mock('@/features/editor/cropImage', () => ({
+  cropImageToDataUrl: () => 'data:image/png;base64,photo',
+}));
 vi.mock('@/features/editor/exportCover', () => ({ exportCover: vi.fn() }));
 vi.mock('@/features/editor/renderArtboardToBlob', () => ({ renderArtboardToBlob: vi.fn() }));
 
@@ -36,8 +39,18 @@ function mockApi(handlers: Record<string, () => Response | Promise<Response>>) {
   });
 }
 
+/** The cover step: pick a photo and accept the crop. */
+async function addPhoto() {
+  fireEvent.change(await screen.findByLabelText('Cover photo'), {
+    target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
+  });
+  fireEvent.click(screen.getByRole('button', { name: 'Use photo' }));
+}
+
 describe('CreateFlow', () => {
   beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:raw-upload');
+    URL.revokeObjectURL = vi.fn();
     vi.mocked(exportCoverModule.exportCover).mockResolvedValue(
       new Blob(['png'], { type: 'image/png' }),
     );
@@ -74,7 +87,8 @@ describe('CreateFlow', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
 
-    // The editor is prefilled with the destination badge.
+    // The badge shows where the link goes, on top of the photo.
+    await addPhoto();
     expect((await screen.findAllByText('cal.com/ahmed')).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
 
@@ -94,8 +108,9 @@ describe('CreateFlow', () => {
     const designCall = fetchSpy.mock.calls.find(([p]) => p === '/api/covers/x/design');
     expect(designCall?.[1]?.method).toBe('PUT');
     const design = JSON.parse(String(designCall?.[1]?.body));
-    expect(design.templateId).toBe('intro');
-    expect(design.fields.destination.label).toBe('cal.com/ahmed');
+    expect(design.templateId).toBe('plain-upload');
+    expect(design.fields.imageUrl).toBe('data:image/png;base64,photo');
+    expect(design.fields.destination).toEqual({ label: 'cal.com/ahmed', visible: true });
   });
 
   it('continues without a prefill when unfurl fails', async () => {
@@ -105,7 +120,22 @@ describe('CreateFlow', () => {
       target: { value: 'cal.com/ahmed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
-    expect(await screen.findByRole('button', { name: 'Create link' })).toBeInTheDocument();
+    expect(await screen.findByLabelText('Cover photo')).toBeInTheDocument();
+  });
+
+  it('needs a cover photo before it can create the link', async () => {
+    const fetchSpy = mockApi({
+      '/api/unfurl': () => json({ title: null, description: null, image: null }),
+    });
+    render(<CreateFlow />);
+    fireEvent.change(screen.getByLabelText('Where should people land?'), {
+      target: { value: 'cal.com/ahmed' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+
+    expect(await screen.findByText(/drop a photo here/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Create link' })).not.toBeInTheDocument();
+    expect(fetchSpy.mock.calls.some(([p]) => p === '/api/links')).toBe(false);
   });
 
   it('keeps the draft and explains a network failure', async () => {
@@ -118,6 +148,7 @@ describe('CreateFlow', () => {
       target: { value: 'cal.com/ahmed' },
     });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    await addPhoto();
     fireEvent.click(await screen.findByRole('button', { name: 'Create link' }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent('Your draft is kept');
@@ -136,6 +167,7 @@ describe('CreateFlow', () => {
     });
     fireEvent.change(screen.getByPlaceholderText('book-a-call'), { target: { value: 'taken' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    await addPhoto();
     fireEvent.click(await screen.findByRole('button', { name: 'Create link' }));
 
     expect(await screen.findByPlaceholderText('book-a-call')).toHaveValue('taken');

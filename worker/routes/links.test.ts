@@ -9,6 +9,9 @@ import { links } from './links';
 // has no ambient binding types.
 const env = rawEnv as unknown as Env;
 
+/** A well-formed cover key this user owns (the key check is by format and owner, not by KV contents). */
+const coverFor = (userId: string) => `covers/${userId}/${crypto.randomUUID()}`;
+
 function appAs(userId: string | undefined) {
   const app = new Hono<AppBindings>();
   app.use('*', async (c, next) => {
@@ -34,7 +37,10 @@ describe('POST /api/links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/demo' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_1'),
+          destinationUrl: 'https://cal.com/demo',
+        }),
       },
       env,
     );
@@ -44,13 +50,30 @@ describe('POST /api/links', () => {
     expect(body.slug).toMatch(/^[0-9A-Za-z]{7}$/);
   });
 
+  it('requires a cover: a link without one would serve a broken card', async () => {
+    const res = await appAs('user_1').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/demo' }),
+      },
+      env,
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'invalid_input' });
+  });
+
   it('rejects a destination not on the allow-list', async () => {
     const res = await appAs('user_1').request(
       '/api/links',
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://evil.example.com' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_1'),
+          destinationUrl: 'https://evil.example.com',
+        }),
       },
       env,
     );
@@ -65,7 +88,11 @@ describe('POST /api/links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a', slug: 'dup-slug' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_1'),
+          destinationUrl: 'https://cal.com/a',
+          slug: 'dup-slug',
+        }),
       },
       env,
     );
@@ -74,7 +101,11 @@ describe('POST /api/links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/b', slug: 'dup-slug' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_1'),
+          destinationUrl: 'https://cal.com/b',
+          slug: 'dup-slug',
+        }),
       },
       env,
     );
@@ -88,7 +119,11 @@ describe('POST /api/links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/x', slug: 'api' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_1'),
+          destinationUrl: 'https://cal.com/x',
+          slug: 'api',
+        }),
       },
       env,
     );
@@ -102,7 +137,7 @@ describe('POST /api/links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'not-a-url' }),
+        body: JSON.stringify({ coverKey: coverFor('user_1'), destinationUrl: 'not-a-url' }),
       },
       env,
     );
@@ -118,7 +153,7 @@ describe('GET /api/links and /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -127,7 +162,7 @@ describe('GET /api/links and /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/b' }),
+        body: JSON.stringify({ coverKey: coverFor('user_b'), destinationUrl: 'https://cal.com/b' }),
       },
       env,
     );
@@ -143,7 +178,7 @@ describe('GET /api/links and /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -160,7 +195,7 @@ describe('PATCH /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -184,7 +219,7 @@ describe('PATCH /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -210,7 +245,7 @@ describe('PATCH /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -235,7 +270,7 @@ describe('PATCH /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -260,7 +295,7 @@ describe('PATCH /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -322,7 +357,7 @@ describe('DELETE /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -340,7 +375,7 @@ describe('DELETE /api/links/:id', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        body: JSON.stringify({ coverKey: coverFor('user_a'), destinationUrl: 'https://cal.com/a' }),
       },
       env,
     );
@@ -549,7 +584,10 @@ describe('LNK-9 safety on links', () => {
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
-        body: JSON.stringify({ destinationUrl: 'https://docs.google.com/forms/d/phish' }),
+        body: JSON.stringify({
+          coverKey: coverFor('user_safety'),
+          destinationUrl: 'https://docs.google.com/forms/d/phish',
+        }),
       },
       unsafeEnv,
     );
@@ -565,7 +603,10 @@ describe('LNK-9 safety on links', () => {
         {
           method: 'POST',
           headers: { 'content-type': 'application/json' },
-          body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+          body: JSON.stringify({
+            coverKey: coverFor('user_ratelimit'),
+            destinationUrl: 'https://cal.com/a',
+          }),
         },
         env,
       );

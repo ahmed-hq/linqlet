@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Editor, type BrandDefaults, type SavedDesign } from '@/features/editor/Editor';
+import { Editor, type SavedDesign } from '@/features/editor/Editor';
 import {
   ApiError,
   getCoverDesign,
@@ -9,7 +9,7 @@ import {
   type Link,
 } from '@/lib/api';
 import { destinationLabel } from '@/lib/destination';
-import { shortLabel } from './format';
+import { coverUrl, shortLabel } from './format';
 
 function saveErrorMessage(error: unknown): string {
   if (error instanceof ApiError) {
@@ -35,7 +35,6 @@ type DesignState =
 
 interface EditLinkProps {
   link: Link;
-  brand?: BrandDefaults;
   onSaved: (link: Link) => void;
   onCancel: () => void;
 }
@@ -45,7 +44,7 @@ interface EditLinkProps {
  * Saving uploads a new cover, which bumps `coverVersion`, so the Worker
  * serves it at a new image URL and platforms fetch it fresh.
  */
-export function EditLink({ link, brand, onSaved, onCancel }: EditLinkProps) {
+export function EditLink({ link, onSaved, onCancel }: EditLinkProps) {
   const [design, setDesign] = useState<DesignState>(() =>
     link.coverKey ? { status: 'loading' } : { status: 'ready', design: null },
   );
@@ -123,21 +122,14 @@ export function EditLink({ link, brand, onSaved, onCancel }: EditLinkProps) {
           <p className="muted">Loading your cover…</p>
         ) : (
           <>
-            {design.status === 'ready' && !design.design && link.coverKey && (
-              <p className="muted small">
-                This cover was made before Linqlet saved designs, so it opens from your brand kit.
-              </p>
-            )}
             {design.status === 'error' && (
-              <p className="muted small">
-                Couldn't load the saved design, so this opens from your brand kit.
-              </p>
+              <p className="muted small">Couldn't load your saved photo.</p>
             )}
             <Editor
               destinationLabel={destination}
               domain={link.domain ?? window.location.host}
-              brand={brand}
               initialDesign={design.status === 'ready' ? design.design : null}
+              currentCoverUrl={link.coverKey ? coverUrl(link) : undefined}
               onSubmit={handleSubmit}
               submitLabel="Save changes"
               busyLabel="Saving…"

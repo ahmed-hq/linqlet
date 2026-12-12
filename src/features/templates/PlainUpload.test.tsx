@@ -4,23 +4,25 @@ import { PlainUpload } from './PlainUpload';
 import type { PlainUploadFields } from './types';
 
 const fields: PlainUploadFields = {
-  accentColor: '#4f46e5',
-  theme: 'light',
   destination: { label: 'figma.com/file/ahmed', visible: true },
-  imageUrl: null,
+  imageUrl: 'https://example.com/photo.png',
 };
 
-describe('PlainUpload template', () => {
-  it('shows an empty-state placeholder when no image is uploaded yet', () => {
+describe('PlainUpload', () => {
+  it('renders the photo full-bleed and the destination badge on top', () => {
     render(<PlainUpload fields={fields} />);
-
-    expect(screen.getByText('Upload an image')).toBeInTheDocument();
-  });
-
-  it('renders the uploaded image full-bleed and the destination badge on top', () => {
-    render(<PlainUpload fields={{ ...fields, imageUrl: 'https://example.com/photo.png' }} />);
 
     expect(screen.getByRole('img')).toHaveAttribute('src', 'https://example.com/photo.png');
     expect(screen.getByText('figma.com/file/ahmed')).toBeInTheDocument();
+  });
+
+  it('leaves the badge off when the user hid it', () => {
+    render(
+      <PlainUpload
+        fields={{ ...fields, destination: { ...fields.destination, visible: false } }}
+      />,
+    );
+
+    expect(screen.queryByText('figma.com/file/ahmed')).not.toBeInTheDocument();
   });
 });

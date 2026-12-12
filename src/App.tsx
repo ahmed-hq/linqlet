@@ -1,44 +1,15 @@
 import { useCallback, useEffect, useState } from 'react';
 import { SignIn } from '@/features/auth/SignIn';
-import { BrandKitForm } from '@/features/brand-kit/BrandKitForm';
 import { CreateFlow } from '@/features/create/CreateFlow';
 import { Dashboard } from '@/features/dashboard/Dashboard';
 import { Reports } from '@/features/admin/Reports';
-import {
-  deleteAccount,
-  getBrandKit,
-  getMe,
-  signOut,
-  type BrandKit,
-  type BrandKitResponse,
-  type Me,
-} from '@/lib/api';
+import { deleteAccount, getMe, signOut, type Me } from '@/lib/api';
 
-/** Set when the user skips first-run brand kit setup, so it doesn't nag every visit. */
-const SKIPPED_KEY = 'linqlet.brandKitSkipped';
-
-type View = 'links' | 'create' | 'brand-kit' | 'reports';
-
-function wasSkipped(): boolean {
-  try {
-    return window.localStorage.getItem(SKIPPED_KEY) === '1';
-  } catch {
-    return false;
-  }
-}
-
-function markSkipped() {
-  try {
-    window.localStorage.setItem(SKIPPED_KEY, '1');
-  } catch {
-    // Private mode etc.: setup shows again next visit, which is fine.
-  }
-}
+type View = 'links' | 'create' | 'reports';
 
 export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [loadError, setLoadError] = useState(false);
-  const [brandKit, setBrandKit] = useState<BrandKitResponse | null>(null);
   const [view, setView] = useState<View>('links');
 
   const refresh = useCallback(() => {
@@ -53,19 +24,6 @@ export function App() {
   useEffect(() => {
     refresh();
   }, [refresh]);
-
-  const userId = me?.user?.id;
-  useEffect(() => {
-    if (!userId) return;
-    getBrandKit()
-      .then((data) => {
-        setBrandKit(data);
-        // First run: a short, skippable setup before the first link.
-        if (!data.kit && !wasSkipped()) setView('brand-kit');
-      })
-      // No brand kit is never a blocker: fall back to template defaults.
-      .catch(() => setBrandKit({ kit: null, profile: { name: '', image: null } }));
-  }, [userId]);
 
   if (loadError) {
     return (
@@ -83,7 +41,6 @@ export function App() {
 
   async function handleSignOut() {
     await signOut().catch(() => {});
-    setBrandKit(null);
     setView('links');
     refresh();
   }
@@ -93,28 +50,6 @@ export function App() {
     await deleteAccount().catch(() => {});
     refresh();
   }
-
-  function handleSaved(kit: BrandKit) {
-    setBrandKit((current) => ({ kit, profile: current?.profile ?? { name: '', image: null } }));
-    setView('links');
-  }
-
-  function handleDismiss() {
-    if (!brandKit?.kit) markSkipped();
-    setView('links');
-  }
-
-  const kit = brandKit?.kit;
-  const brand = kit
-    ? {
-        name: kit.name,
-        headline: kit.headline,
-        avatarUrl: kit.avatarUrl,
-        logoUrl: kit.logoUrl,
-        accentColor: kit.accentColor,
-        theme: kit.theme,
-      }
-    : undefined;
 
   return (
     <div className="app">
@@ -143,9 +78,6 @@ export function App() {
         <details className="account">
           <summary>{me.user.email}</summary>
           <div className="menu">
-            <button type="button" className="link" onClick={() => setView('brand-kit')}>
-              Brand kit
-            </button>
             {me.isAdmin && (
               <button type="button" className="link" onClick={() => setView('reports')}>
                 Reports
@@ -161,21 +93,13 @@ export function App() {
         </details>
       </header>
       <main>
-        {view === 'brand-kit' && brandKit ? (
-          <BrandKitForm
-            data={brandKit}
-            firstRun={!brandKit.kit}
-            onSaved={handleSaved}
-            onDismiss={handleDismiss}
-          />
-        ) : view === 'reports' && me.isAdmin ? (
+        {view === 'reports' && me.isAdmin ? (
           <Reports />
-        ) : view === 'create' && brandKit ? (
-          // Keyed so a newly saved kit restarts the flow with the new defaults.
-          <CreateFlow key={kit?.updatedAt ?? 'no-kit'} brand={brand} />
-        ) : brandKit ? (
-          <Dashboard brand={brand} onCreate={() => setView('create')} />
-        ) : null}
+        ) : view === 'create' ? (
+          <CreateFlow />
+        ) : (
+          <Dashboard onCreate={() => setView('create')} />
+        )}
       </main>
     </div>
   );

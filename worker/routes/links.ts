@@ -51,7 +51,8 @@ const createLinkSchema = z.object({
   slug: z.string().min(1).max(50).optional(),
   title: z.string().max(200).optional(),
   description: z.string().max(1000).optional(),
-  coverKey: z.string().optional(),
+  // A link without a cover would serve a broken card (there is no fallback image).
+  coverKey: z.string().min(1),
 });
 
 // `.omit({ slug: true })`: PATCH never touches the slug (see the note by
@@ -107,7 +108,7 @@ links.post('/links', async (c) => {
   if (!isAllowedDestination(data.destinationUrl)) {
     return c.json({ error: 'destination_not_allowed' }, 400);
   }
-  if (data.coverKey !== undefined && !ownsCoverKey(c, data.coverKey)) {
+  if (!ownsCoverKey(c, data.coverKey)) {
     return c.json({ error: 'invalid_cover_key' }, 400);
   }
   const unsafe = await unsafeDestination(c, data.destinationUrl);
