@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react';
 import { ARTBOARD_HEIGHT, ARTBOARD_WIDTH, SAFE_AREA_INSET } from './constants';
-import type { Theme } from './types';
+import type { CoverLogo, Theme } from './types';
 
 interface ArtboardFrameProps {
   accentColor: string;
   theme: Theme;
+  logo?: CoverLogo | null;
   children: ReactNode;
 }
 
@@ -14,7 +15,7 @@ interface ArtboardFrameProps {
  * content. `data-theme` and the fixed pixel size are read by export and
  * by tests — keep both even if the visuals around them change.
  */
-export function ArtboardFrame({ accentColor, theme, children }: ArtboardFrameProps) {
+export function ArtboardFrame({ accentColor, theme, logo, children }: ArtboardFrameProps) {
   const dark = theme === 'dark';
 
   return (
@@ -38,6 +39,22 @@ export function ArtboardFrame({ accentColor, theme, children }: ArtboardFramePro
           background: `radial-gradient(circle at 85% 20%, ${accentColor}33, transparent 55%)`,
         }}
       />
+      {logo?.visible && (
+        <img
+          src={logo.url}
+          alt=""
+          data-testid="cover-logo"
+          style={{
+            position: 'absolute',
+            top: SAFE_AREA_INSET,
+            right: SAFE_AREA_INSET,
+            height: 56,
+            maxWidth: 220,
+            objectFit: 'contain',
+            zIndex: 1,
+          }}
+        />
+      )}
       <div
         style={{
           position: 'absolute',

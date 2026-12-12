@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Editor } from '@/features/editor/Editor';
+import { Editor, type BrandDefaults } from '@/features/editor/Editor';
 import { ApiError, createLink, unfurl, uploadCover, type Link } from '@/lib/api';
 import {
   ALLOWED_HOSTS,
@@ -36,6 +36,10 @@ function createErrorMessage(error: unknown): string {
         return 'Link names can use letters, numbers, - and _ only.';
       case 'destination_not_allowed':
         return "Linqlet can't wrap that site yet.";
+      case 'destination_unsafe':
+        return "Google flags that page as unsafe, so Linqlet won't wrap it.";
+      case 'rate_limited':
+        return error.serverMessage ?? "You're going a bit fast. Try again in a few minutes.";
       case 'payload_too_large':
         return 'The cover is over 5 MB. Try a smaller image.';
       case 'unsupported_media_type':
@@ -53,7 +57,7 @@ function createErrorMessage(error: unknown): string {
  * progressive steps; nothing is lost when a step fails (the draft lives in
  * state until the link is created).
  */
-export function CreateFlow() {
+export function CreateFlow({ brand }: { brand?: BrandDefaults } = {}) {
   const [step, setStep] = useState<Step>('link');
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -269,6 +273,7 @@ export function CreateFlow() {
               domain={window.location.host}
               onSubmit={handleSubmitCover}
               submitLabel="Create link"
+              brand={brand}
             />
           )}
           {step === 'done' && <p className="muted">Cover saved.</p>}

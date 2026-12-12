@@ -534,3 +534,48 @@ describe('GET /api/unfurl', () => {
     expect(res.status).toBe(401);
   });
 });
+
+describe('LNK-9 safety on links', () => {
+  const unsafeEnv: Env = { ...env, WEB_RISK_API_KEY: 'test-key' };
+
+  afterEach(() => vi.restoreAllMocks());
+
+  it('rejects a destination Google Web Risk flags', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(JSON.stringify({ threat: { threatTypes: ['SOCIAL_ENGINEERING'] } })),
+    );
+    const res = await appAs('user_safety').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://docs.google.com/forms/d/phish' }),
+      },
+      unsafeEnv,
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'destination_unsafe' });
+  });
+
+  it('returns a friendly 429 after 20 links in an hour', async () => {
+    const app = appAs('user_ratelimit');
+    const create = () =>
+      app.request(
+        '/api/links',
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json' },
+          body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+        },
+        env,
+      );
+    for (let i = 0; i < 20; i++) expect((await create()).status).toBe(201);
+    const res = await create();
+    expect(res.status).toBe(429);
+    expect(res.headers.get('retry-after')).toBeTruthy();
+    await expect(res.json()).resolves.toMatchObject({
+      error: 'rate_limited',
+      message: expect.stringContaining('Try again in'),
+    });
+  });
+});

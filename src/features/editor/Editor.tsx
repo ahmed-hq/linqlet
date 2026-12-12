@@ -11,15 +11,42 @@ import { PlainUpload } from '../templates/PlainUpload';
 import { Product } from '../templates/Product';
 import { Proposal } from '../templates/Proposal';
 import { TEMPLATE_IDS, templateRegistry } from '../templates/registry';
-import type { TemplateFieldsMap, TemplateId } from '../templates/types';
+import type { TemplateFieldsMap, TemplateId, Theme } from '../templates/types';
 
 type FieldsState = { [Id in TemplateId]: TemplateFieldsMap[Id] };
 
-function createInitialFields(destinationLabel?: string): FieldsState {
+/**
+ * The parts of the brand kit (LNK-8) a cover starts from. Every template
+ * picks up what it has a slot for; edits in the editor never write back.
+ */
+export interface BrandDefaults {
+  name: string;
+  headline: string | null;
+  avatarUrl: string | null;
+  logoUrl: string | null;
+  accentColor: string;
+  theme: Theme;
+}
+
+function applyBrand<T extends TemplateFieldsMap[TemplateId]>(fields: T, brand: BrandDefaults): T {
+  const next: T = {
+    ...fields,
+    accentColor: brand.accentColor,
+    theme: brand.theme,
+    logo: brand.logoUrl ? { url: brand.logoUrl, visible: true } : null,
+  };
+  if ('name' in next && brand.name) next.name = brand.name;
+  if ('avatarUrl' in next) next.avatarUrl = brand.avatarUrl;
+  if ('offer' in next && brand.headline) next.offer = brand.headline;
+  return next;
+}
+
+function createInitialFields(destinationLabel?: string, brand?: BrandDefaults): FieldsState {
   return Object.fromEntries(
     TEMPLATE_IDS.map((id) => {
-      const fields = templateRegistry[id].createDefaultFields();
+      let fields = templateRegistry[id].createDefaultFields();
       if (destinationLabel) fields.destination = { ...fields.destination, label: destinationLabel };
+      if (brand) fields = applyBrand(fields, brand);
       return [id, fields];
     }),
   ) as FieldsState;
@@ -103,6 +130,8 @@ export interface EditorProps {
    */
   onSubmit?: (cover: Blob) => Promise<void>;
   submitLabel?: string;
+  /** Brand kit defaults for every template (LNK-8). */
+  brand?: BrandDefaults;
 }
 
 export function Editor({
@@ -110,9 +139,12 @@ export function Editor({
   domain = DEFAULT_DOMAIN,
   onSubmit,
   submitLabel = 'Export PNG',
+  brand,
 }: EditorProps = {}) {
   const [templateId, setTemplateId] = useState<TemplateId>('intro');
-  const [fields, setFields] = useState<FieldsState>(() => createInitialFields(destinationLabel));
+  const [fields, setFields] = useState<FieldsState>(() =>
+    createInitialFields(destinationLabel, brand),
+  );
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const artboardRef = useRef<HTMLDivElement>(null);

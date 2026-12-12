@@ -8,7 +8,7 @@ export function BookACall({ fields }: { fields: BookACallFields }) {
   const dark = theme === 'dark';
 
   return (
-    <ArtboardFrame accentColor={accentColor} theme={theme}>
+    <ArtboardFrame accentColor={accentColor} theme={theme} logo={fields.logo}>
       <Avatar src={avatarUrl} name={name} size={140} theme={theme} />
       <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
         <h1

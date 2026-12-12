@@ -9,10 +9,18 @@ export interface DestinationBadge {
   visible: boolean;
 }
 
+/** The brand kit logo (LNK-8), shown in the cover's corner. Hideable per cover. */
+export interface CoverLogo {
+  url: string;
+  visible: boolean;
+}
+
 export interface BaseFields {
   accentColor: string;
   theme: Theme;
   destination: DestinationBadge;
+  /** Only set when the brand kit has a logo. */
+  logo?: CoverLogo | null;
 }
 
 export interface IntroFields extends BaseFields {

@@ -8,10 +8,13 @@ export interface Health {
 export class ApiError extends Error {
   readonly status: number;
   readonly code: string;
-  constructor(status: number, code: string) {
+  /** A human-readable message from the Worker, when it sent one (e.g. on 429). */
+  readonly serverMessage: string | null;
+  constructor(status: number, code: string, serverMessage: string | null = null) {
     super(code);
     this.status = status;
     this.code = code;
+    this.serverMessage = serverMessage;
   }
 }
 
@@ -42,6 +45,7 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
     throw new ApiError(
       res.status,
       body?.error ?? body?.code ?? body?.message ?? `http_${res.status}`,
+      body?.error ? (body.message ?? null) : null,
     );
   }
 
@@ -49,8 +53,17 @@ export async function api<T>(path: string, init?: RequestInit): Promise<T> {
 }
 
 export function postJson<T>(path: string, body: unknown, init?: RequestInit): Promise<T> {
+  return sendJson<T>('POST', path, body, init);
+}
+
+export function sendJson<T>(
+  method: 'POST' | 'PUT' | 'PATCH',
+  path: string,
+  body: unknown,
+  init?: RequestInit,
+): Promise<T> {
   return api<T>(path, {
-    method: 'POST',
+    method,
     ...init,
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify(body),
@@ -70,6 +83,8 @@ export interface User {
 
 export interface Me {
   user: User | null;
+  /** True when this user's email is in the Worker's `ADMIN_EMAILS`. */
+  isAdmin?: boolean;
   providers: { google: boolean; emailOtp: boolean };
 }
 
@@ -134,3 +149,72 @@ export interface CreateLinkInput {
 }
 
 export const createLink = (input: CreateLinkInput) => postJson<Link>('/links', input);
+
+// ---- Brand kit (LNK-8) ----
+
+export type BrandTheme = 'light' | 'dark';
+
+/** The seller profile every new cover starts from. */
+export interface BrandKit {
+  name: string;
+  handle: string | null;
+  headline: string | null;
+  avatarKey: string | null;
+  logoKey: string | null;
+  avatarUrl: string | null;
+  logoUrl: string | null;
+  accentColor: string;
+  theme: BrandTheme;
+  updatedAt: string | null;
+}
+
+export interface BrandKitResponse {
+  kit: BrandKit | null;
+  profile: { name: string; image: string | null };
+}
+
+export interface SaveBrandKitInput {
+  name: string;
+  handle?: string | null;
+  headline?: string | null;
+  avatarKey: string | null;
+  logoKey: string | null;
+  accentColor: string;
+  theme: BrandTheme;
+  avatarFromProfile?: boolean;
+}
+
+export const getBrandKit = () => api<BrandKitResponse>('/brand-kit');
+
+export const saveBrandKit = (input: SaveBrandKitInput) =>
+  sendJson<{ kit: BrandKit }>('PUT', '/brand-kit', input);
+
+// ---- Admin (LNK-9) ----
+
+export interface AdminReport {
+  id: string;
+  slug: string;
+  reason: string;
+  details: string;
+  reporterEmail: string | null;
+  status: 'open' | 'resolved';
+  createdAt: string;
+  link: {
+    id: string;
+    destinationUrl: string | null;
+    status: 'active' | 'disabled' | null;
+    ownerId: string | null;
+    ownerEmail: string | null;
+  } | null;
+}
+
+export const listReports = () => api<{ reports: AdminReport[] }>('/admin/reports');
+
+export const resolveReport = (id: string) =>
+  postJson<{ ok: true }>(`/admin/reports/${encodeURIComponent(id)}/resolve`, {});
+
+export const adminDisableLink = (id: string, reason: string) =>
+  postJson<{ ok: true }>(`/admin/links/${encodeURIComponent(id)}/disable`, { reason });
+
+export const adminDisableUser = (id: string, reason: string) =>
+  postJson<{ ok: true }>(`/admin/users/${encodeURIComponent(id)}/disable`, { reason });

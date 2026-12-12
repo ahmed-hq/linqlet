@@ -31,16 +31,39 @@ beforeEach(async () => {
 
 async function seedLink(overrides: Partial<Record<string, unknown>> = {}) {
   const row = {
-    id: 'link_1', slug: 'demo', domain: null, user_id: 'user_1',
-    destination_url: 'https://cal.com/demo', title: 'Book time with me',
-    description: 'Grab 15 minutes.', cover_key: 'fixtures/demo.png', cover_version: 1,
-    status: 'active', created_at: '2026-01-01T00:00:00.000Z', updated_at: '2026-01-01T00:00:00.000Z',
+    id: 'link_1',
+    slug: 'demo',
+    domain: null,
+    user_id: 'user_1',
+    destination_url: 'https://cal.com/demo',
+    title: 'Book time with me',
+    description: 'Grab 15 minutes.',
+    cover_key: 'fixtures/demo.png',
+    cover_version: 1,
+    status: 'active',
+    created_at: '2026-01-01T00:00:00.000Z',
+    updated_at: '2026-01-01T00:00:00.000Z',
     ...overrides,
   };
   await env.DB.prepare(
     `INSERT INTO links (id, slug, domain, user_id, destination_url, title, description, cover_key, cover_version, status, created_at, updated_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`,
-  ).bind(row.id, row.slug, row.domain, row.user_id, row.destination_url, row.title, row.description, row.cover_key, row.cover_version, row.status, row.created_at, row.updated_at).run();
+  )
+    .bind(
+      row.id,
+      row.slug,
+      row.domain,
+      row.user_id,
+      row.destination_url,
+      row.title,
+      row.description,
+      row.cover_key,
+      row.cover_version,
+      row.status,
+      row.created_at,
+      row.updated_at,
+    )
+    .run();
   return row;
 }
 
@@ -120,7 +143,11 @@ describe('createLink', () => {
 
   it('throws InvalidSlugError for a slug with characters outside [A-Za-z0-9_-]', async () => {
     await expect(
-      createLink(env, { userId: 'user_1', destinationUrl: 'https://cal.com/x', slug: 'has a space' }),
+      createLink(env, {
+        userId: 'user_1',
+        destinationUrl: 'https://cal.com/x',
+        slug: 'has a space',
+      }),
     ).rejects.toThrow(InvalidSlugError);
   });
 });
@@ -150,16 +177,30 @@ describe('disableLink', () => {
       destinationUrl: 'https://cal.com/x',
       slug: 'to-disable',
     });
-    const disabled = await disableLink(env, link.id);
+    const disabled = await disableLink(env, link.id, { source: 'owner', reason: 'test' });
     expect(disabled?.status).toBe('disabled');
     expect(await getLinkById(env, link.id)).toMatchObject({ status: 'disabled' });
+    const log = await env.DB.prepare(
+      'SELECT source, reason, user_id FROM disable_log WHERE link_id = ?',
+    )
+      .bind(link.id)
+      .first();
+    expect(log).toEqual({ source: 'owner', reason: 'test', user_id: 'user_1' });
   });
 });
 
 describe('listLinksForUser', () => {
   it("only returns the given user's links", async () => {
-    await createLink(env, { userId: 'user_a', destinationUrl: 'https://cal.com/a', slug: 'a-link' });
-    await createLink(env, { userId: 'user_b', destinationUrl: 'https://cal.com/b', slug: 'b-link' });
+    await createLink(env, {
+      userId: 'user_a',
+      destinationUrl: 'https://cal.com/a',
+      slug: 'a-link',
+    });
+    await createLink(env, {
+      userId: 'user_b',
+      destinationUrl: 'https://cal.com/b',
+      slug: 'b-link',
+    });
     const links = await listLinksForUser(env, 'user_a');
     expect(links.map((l) => l.slug)).toEqual(['a-link']);
   });

@@ -1,6 +1,8 @@
 import { Hono } from 'hono';
 import type { AppBindings } from '../lib/env';
 import { authFor } from '../lib/session';
+import { disableAccount } from '../lib/safety';
+import { isAdminEmail } from '../lib/admin';
 
 export const auth = new Hono<AppBindings>();
 
@@ -18,6 +20,7 @@ auth.get('/me', async (c) => {
     : null;
   return c.json({
     user,
+    isAdmin: Boolean(user && isAdminEmail(c.env, user.email)),
     providers: {
       google: Boolean(c.env.GOOGLE_CLIENT_ID && c.env.GOOGLE_CLIENT_SECRET),
       emailOtp: true,
@@ -32,17 +35,6 @@ auth.get('/me', async (c) => {
 auth.delete('/account', async (c) => {
   const userId = c.get('userId');
   if (!userId) return c.json({ error: 'unauthorized' }, 401);
-  const now = new Date().toISOString();
-  await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE "user" SET "deletedAt" = ?, "updatedAt" = ? WHERE id = ?').bind(
-      now,
-      now,
-      userId,
-    ),
-    c.env.DB.prepare('DELETE FROM "session" WHERE "userId" = ?').bind(userId),
-    c.env.DB.prepare(
-      `UPDATE links SET status = 'disabled', updated_at = ? WHERE user_id = ? AND status = 'active'`,
-    ).bind(now, userId),
-  ]);
+  await disableAccount(c.env, userId, 'account', 'Account deleted by its owner');
   return c.json({ ok: true });
 });

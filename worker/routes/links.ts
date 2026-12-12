@@ -14,7 +14,8 @@ import {
   type Link,
 } from '../lib/db';
 import { isAllowedDestination } from '../lib/allowlist';
-import { putCover } from '../lib/covers';
+import { isOwnCoverKey, putCover } from '../lib/covers';
+import { checkUrl, hitRateLimit, rateLimitedBody, type RateLimitName } from '../lib/safety';
 
 export const links = new Hono<AppBindings>();
 
@@ -65,19 +66,29 @@ async function requireOwnedLink(c: Context<AppBindings>, id: string): Promise<Li
   return link;
 }
 
-/**
- * Only keys this user's own `POST /covers` could have produced. Without this
- * a caller could point their link's cover at any KV key — another user's
- * cover, or anything else — which `/c/:slug/*` then serves publicly.
- */
 function ownsCoverKey(c: Context<AppBindings>, coverKey: string): boolean {
-  return (
-    /^covers\/[^/]+\/[0-9a-f-]{36}$/.test(coverKey) &&
-    coverKey.startsWith(`covers/${c.get('userId')}/`)
-  );
+  return isOwnCoverKey(c.get('userId')!, coverKey);
+}
+
+/** Counts this request against the caller's limit; returns the 429 to send when over it. */
+async function rateLimited(c: Context<AppBindings>, name: RateLimitName) {
+  const result = await hitRateLimit(c.env, name, c.get('userId')!);
+  if (result.ok) return null;
+  c.header('Retry-After', String(result.retryAfterSeconds));
+  return c.json(rateLimitedBody(result.retryAfterSeconds), 429);
+}
+
+/** Web Risk check (LNK-9). Returns the 400 to send when Google flags the URL. */
+async function unsafeDestination(c: Context<AppBindings>, url: string) {
+  const result = await checkUrl(c.env, url);
+  if (result.status !== 'unsafe') return null;
+  return c.json({ error: 'destination_unsafe' }, 400);
 }
 
 links.post('/links', async (c) => {
+  const limited = await rateLimited(c, 'createLink');
+  if (limited) return limited;
+
   const parsed = createLinkSchema.safeParse(await c.req.json().catch(() => undefined));
   if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
   const data = parsed.data;
@@ -88,6 +99,8 @@ links.post('/links', async (c) => {
   if (data.coverKey !== undefined && !ownsCoverKey(c, data.coverKey)) {
     return c.json({ error: 'invalid_cover_key' }, 400);
   }
+  const unsafe = await unsafeDestination(c, data.destinationUrl);
+  if (unsafe) return unsafe;
 
   try {
     const link = await createLink(c.env, { userId: c.get('userId')!, ...data });
@@ -130,6 +143,11 @@ links.patch('/links/:id', async (c) => {
     return c.json({ error: 'invalid_cover_key' }, 400);
   }
 
+  if (data.destinationUrl !== undefined && data.destinationUrl !== link.destinationUrl) {
+    const unsafe = await unsafeDestination(c, data.destinationUrl);
+    if (unsafe) return unsafe;
+  }
+
   // `updateLink` never touches the slug (`UpdateLinkInput` has no `slug`
   // field), so it can't throw the slug errors `createLink` can — no
   // try/catch needed here, unlike POST.
@@ -141,11 +159,14 @@ links.delete('/links/:id', async (c) => {
   const link = await requireOwnedLink(c, c.req.param('id'));
   if (!link) return c.json({ error: 'not_found' }, 404);
 
-  await disableLink(c.env, link.id);
+  await disableLink(c.env, link.id, { source: 'owner', reason: 'Deleted by its owner' });
   return c.json({ ok: true }, 200);
 });
 
 links.post('/covers', async (c) => {
+  const limited = await rateLimited(c, 'upload');
+  if (limited) return limited;
+
   const contentType = c.req.header('content-type') ?? '';
   if (!ALLOWED_COVER_TYPES.includes(contentType)) {
     return c.json({ error: 'unsupported_media_type' }, 400);
@@ -203,6 +224,9 @@ const UNFURL_TIMEOUT_MS = 3000;
 const UNFURL_MAX_BYTES = 2 * 1024 * 1024;
 
 links.get('/unfurl', async (c) => {
+  const limited = await rateLimited(c, 'unfurl');
+  if (limited) return limited;
+
   const parsed = unfurlQuerySchema.safeParse({ url: c.req.query('url') });
   if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
 
