@@ -36,12 +36,22 @@ function executionContext() {
 }
 
 async function createLink(app: Hono<AppBindings>, slug: string): Promise<Link> {
+  const upload = await app.request(
+    '/api/covers',
+    { method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([1, 2]) },
+    env,
+  );
+  const { coverKey } = await upload.json<{ coverKey: string }>();
   const res = await app.request(
     '/api/links',
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/stats', slug }),
+      body: JSON.stringify({
+        destinationUrl: 'https://cal.com/stats',
+        slug,
+        coverKey,
+      }),
     },
     env,
   );

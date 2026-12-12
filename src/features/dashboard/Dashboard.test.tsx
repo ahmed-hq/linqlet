@@ -3,6 +3,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Dashboard } from './Dashboard';
 import * as exportCoverModule from '@/features/editor/exportCover';
 
+vi.mock('@/features/editor/cropImage', () => ({
+  cropImageToDataUrl: () => 'data:image/png;base64,new-photo',
+}));
 vi.mock('@/features/editor/exportCover', () => ({ exportCover: vi.fn() }));
 vi.mock('@/features/editor/renderArtboardToBlob', () => ({ renderArtboardToBlob: vi.fn() }));
 
@@ -45,6 +48,8 @@ function calls(spy: ReturnType<typeof mockApi>, method: string, path: string) {
 
 describe('Dashboard', () => {
   beforeEach(() => {
+    URL.createObjectURL = vi.fn(() => 'blob:raw-upload');
+    URL.revokeObjectURL = vi.fn();
     vi.mocked(exportCoverModule.exportCover).mockResolvedValue(
       new Blob(['png'], { type: 'image/png' }),
     );
@@ -135,12 +140,18 @@ describe('Dashboard', () => {
     });
   });
 
-  it('edits a cover from its saved design, saves a new cover, and warns about platform caches', async () => {
+  it('edits a cover from its saved photo, saves a new cover, and warns about platform caches', async () => {
     const updated = { ...LINK, coverKey: 'covers/u/bbb', coverVersion: 2, title: 'Book an audit' };
     const spy = mockApi({
       'GET /api/links': () => json({ links: [LINK] }),
       'GET /api/covers/aaa/design': () =>
-        json({ templateId: 'book-a-call', fields: { name: 'Ahmed', context: 'Audit' } }),
+        json({
+          templateId: 'plain-upload',
+          fields: {
+            imageUrl: 'data:image/png;base64,old-photo',
+            destination: { label: 'cal.com/ahmed', visible: true },
+          },
+        }),
       'POST /api/covers': () => json({ coverKey: 'covers/u/bbb' }, 201),
       'PUT /api/covers/bbb/design': () => json({ ok: true }),
       'PATCH /api/links/l1': () => json(updated),
@@ -148,9 +159,11 @@ describe('Dashboard', () => {
     render(<Dashboard onCreate={() => {}} />);
 
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    // Reopened with the saved values.
-    expect(await screen.findByRole('radio', { name: 'Book a call' })).toBeChecked();
-    expect(screen.getByLabelText('Context')).toHaveValue('Audit');
+    // Reopened with the saved photo.
+    expect((await screen.findAllByAltText('Your cover'))[0]).toHaveAttribute(
+      'src',
+      'data:image/png;base64,old-photo',
+    );
     expect(screen.getByLabelText('Title')).toHaveValue('Book a call');
 
     fireEvent.change(screen.getByLabelText('Title'), { target: { value: 'Book an audit' } });
@@ -168,18 +181,43 @@ describe('Dashboard', () => {
       'src',
       '/c/book-a-call/2.png',
     );
-    expect(calls(spy, 'PUT', '/api/covers/bbb/design')).toHaveLength(1);
+    const [, designInit] = calls(spy, 'PUT', '/api/covers/bbb/design')[0]!;
+    expect(JSON.parse(String(designInit?.body)).templateId).toBe('plain-upload');
   });
 
-  it('opens an older cover with no saved design from the brand kit', async () => {
-    mockApi({
+  it.each([
+    ['a cover made from an old template', { templateId: 'intro', fields: { name: 'Ahmed' } }],
+    ['a cover made before designs were saved', null],
+  ])('%s: shows the current cover and lets the user replace it with a photo', async (_n, saved) => {
+    const updated = { ...LINK, coverKey: 'covers/u/bbb', coverVersion: 2 };
+    const spy = mockApi({
       'GET /api/links': () => json({ links: [LINK] }),
-      'GET /api/covers/aaa/design': () => json({ error: 'not_found' }, 404),
+      'GET /api/covers/aaa/design': () => (saved ? json(saved) : json({ error: 'not_found' }, 404)),
+      'POST /api/covers': () => json({ coverKey: 'covers/u/bbb' }, 201),
+      'PUT /api/covers/bbb/design': () => json({ ok: true }),
+      'PATCH /api/links/l1': () => json(updated),
     });
     render(<Dashboard onCreate={() => {}} />);
+
     fireEvent.click(await screen.findByRole('button', { name: 'Edit' }));
-    expect(await screen.findByText(/made before Linqlet saved designs/)).toBeInTheDocument();
-    expect(screen.getByRole('radio', { name: 'Intro' })).toBeChecked();
+    expect(await screen.findByAltText('Current cover')).toHaveAttribute(
+      'src',
+      '/c/book-a-call/1.png',
+    );
+    expect(screen.queryByRole('button', { name: 'Save changes' })).not.toBeInTheDocument();
+
+    fireEvent.change(screen.getByLabelText('Cover photo'), {
+      target: { files: [new File(['x'], 'me.png', { type: 'image/png' })] },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Use photo' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Save changes' }));
+
+    await waitFor(() => expect(calls(spy, 'PATCH', '/api/links/l1')).toHaveLength(1));
+    const [, designInit] = calls(spy, 'PUT', '/api/covers/bbb/design')[0]!;
+    expect(JSON.parse(String(designInit?.body))).toMatchObject({
+      templateId: 'plain-upload',
+      fields: { imageUrl: 'data:image/png;base64,new-photo' },
+    });
   });
 
   it('shows each link’s clicks, and opens the stats detail from the count', async () => {

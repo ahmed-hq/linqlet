@@ -169,14 +169,22 @@ The auth tables are `migrations/0002_auth.sql`, generated from the options in `w
 - The destination allow-list exists twice: `worker/lib/allowlist.ts` (the source of truth) and a
   copy in `src/lib/destination.ts` for instant feedback in the create flow. Change both.
 
-## Brand kit (LNK-8)
+## Covers (LNK-17)
 
-One kit per user in `brand_kits` (`worker/lib/brand-kit.ts`, `worker/routes/brand-kit.ts`,
-`src/features/brand-kit/`): name, X handle, one-line headline, avatar, logo, accent color, light/dark.
-New covers start from it (`Editor`'s `brand` prop); per-cover edits never write back. It is also the
-**seller profile** future offer cards will read from, keyed by `user_id` so an `offers` table can
-reference it. Images upload through `POST /api/covers` and are served to their owner at
-`/api/brand-kit/image/:kind`.
+A cover is a photo you upload: pick a PNG/JPEG/WebP (click or drag & drop) → `ImageCropper` at 1.91:1
+→ preview with the destination badge on top → `exportCover` (1200×630, under 5 MB). There are no
+templates and no brand kit; the only personal info we keep is the account itself (name, photo, email).
+Templates come back later as their own feature.
+
+- `src/features/editor/Editor.tsx` is the whole cover step. Its saved design is
+  `{ templateId: 'plain-upload', fields: { imageUrl, destination: { label, visible } } }`, stored
+  beside the cover (`PUT /api/covers/:id/design`) so editing a link reopens its photo. The badge
+  text always comes from the destination and is not editable (trust rule); the user can only hide it.
+- A cover is required: `POST /api/links` 400s without a `coverKey` (there is no fallback image, so a
+  link without one would serve a broken card).
+- Old links made with a template (or before designs were saved) have no photo to reopen: the editor
+  shows their current cover and asks for a photo to replace it.
+- Brand images uploaded before LNK-17 stay in KV unreferenced; `migrations/0005` drops `brand_kits`.
 
 ## Safety (LNK-9)
 

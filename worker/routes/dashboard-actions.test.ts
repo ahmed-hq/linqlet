@@ -36,7 +36,11 @@ async function createLink(app: Hono<AppBindings>, body: Record<string, unknown>)
     {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/dash', ...body }),
+      body: JSON.stringify({
+        destinationUrl: 'https://cal.com/dash',
+        coverKey: await uploadCover(app),
+        ...body,
+      }),
     },
     env,
   );

@@ -6,7 +6,6 @@ import { cover } from './routes/cover';
 import { redirect } from './routes/redirect';
 import { links } from './routes/links';
 import { auth } from './routes/auth';
-import { brandKit } from './routes/brand-kit';
 import { admin } from './routes/admin';
 import { report } from './routes/report';
 import { loadUser } from './lib/session';
@@ -22,7 +21,6 @@ export const app = new Hono<AppBindings>()
   .route('/api', health)
   .route('/api', auth)
   .route('/api', links)
-  .route('/api', brandKit)
   .route('/api', admin)
   .route('/', report)
   .route('/', cover)

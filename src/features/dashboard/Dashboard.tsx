@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BrandDefaults } from '@/features/editor/Editor';
 import { ApiError, createLink, disableLink, enableLink, listLinks, type Link } from '@/lib/api';
 import { EditLink } from './EditLink';
 import {
@@ -43,13 +42,12 @@ function actionErrorMessage(error: unknown, fallback: string): string {
 }
 
 interface DashboardProps {
-  brand?: BrandDefaults;
   /** Opens the create flow. */
   onCreate: () => void;
 }
 
 /** LNK-10: one clean list of your links. No folders, tags or bulk actions. */
-export function Dashboard({ brand, onCreate }: DashboardProps) {
+export function Dashboard({ onCreate }: DashboardProps) {
   const [links, setLinks] = useState<Link[] | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [editing, setEditing] = useState<Link | null>(null);
@@ -162,7 +160,6 @@ export function Dashboard({ brand, onCreate }: DashboardProps) {
         // A fresh editor per link.
         key={editing.id}
         link={editing}
-        brand={brand}
         onSaved={handleSaved}
         onCancel={() => setEditing(null)}
       />

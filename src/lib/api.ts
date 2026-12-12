@@ -220,45 +220,6 @@ export interface LinkStats {
 export const getLinkStats = (id: string) =>
   api<LinkStats>(`/links/${encodeURIComponent(id)}/stats`);
 
-// ---- Brand kit (LNK-8) ----
-
-export type BrandTheme = 'light' | 'dark';
-
-/** The seller profile every new cover starts from. */
-export interface BrandKit {
-  name: string;
-  handle: string | null;
-  headline: string | null;
-  avatarKey: string | null;
-  logoKey: string | null;
-  avatarUrl: string | null;
-  logoUrl: string | null;
-  accentColor: string;
-  theme: BrandTheme;
-  updatedAt: string | null;
-}
-
-export interface BrandKitResponse {
-  kit: BrandKit | null;
-  profile: { name: string; image: string | null };
-}
-
-export interface SaveBrandKitInput {
-  name: string;
-  handle?: string | null;
-  headline?: string | null;
-  avatarKey: string | null;
-  logoKey: string | null;
-  accentColor: string;
-  theme: BrandTheme;
-  avatarFromProfile?: boolean;
-}
-
-export const getBrandKit = () => api<BrandKitResponse>('/brand-kit');
-
-export const saveBrandKit = (input: SaveBrandKitInput) =>
-  sendJson<{ kit: BrandKit }>('PUT', '/brand-kit', input);
-
 // ---- Admin (LNK-9) ----
 
 export interface AdminReport {

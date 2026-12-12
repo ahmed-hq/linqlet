@@ -1,5 +1,5 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Editor, type BrandDefaults, type SavedDesign } from '@/features/editor/Editor';
+import { Editor, type SavedDesign } from '@/features/editor/Editor';
 import { ApiError, createLink, saveCoverDesign, unfurl, uploadCover, type Link } from '@/lib/api';
 import {
   ALLOWED_HOSTS,
@@ -57,7 +57,7 @@ function createErrorMessage(error: unknown): string {
  * progressive steps; nothing is lost when a step fails (the draft lives in
  * state until the link is created).
  */
-export function CreateFlow({ brand }: { brand?: BrandDefaults } = {}) {
+export function CreateFlow() {
   const [step, setStep] = useState<Step>('link');
   const [draft, setDraft] = useState<Draft>(EMPTY_DRAFT);
   const [urlError, setUrlError] = useState<string | null>(null);
@@ -268,7 +268,7 @@ export function CreateFlow({ brand }: { brand?: BrandDefaults } = {}) {
       {step !== 'link' && (
         <section className="step fade-in" aria-labelledby="step-cover">
           <h2 id="step-cover">
-            <span className="step-num">2</span> Make your cover
+            <span className="step-num">2</span> Add your cover photo
           </h2>
           {step === 'cover' && destination && (
             <Editor
@@ -277,7 +277,6 @@ export function CreateFlow({ brand }: { brand?: BrandDefaults } = {}) {
               domain={window.location.host}
               onSubmit={handleSubmitCover}
               submitLabel="Create link"
-              brand={brand}
             />
           )}
           {step === 'done' && <p className="muted">Cover saved.</p>}
