@@ -169,6 +169,24 @@ The auth tables are `migrations/0002_auth.sql`, generated from the options in `w
 - The destination allow-list exists twice: `worker/lib/allowlist.ts` (the source of truth) and a
   copy in `src/lib/destination.ts` for instant feedback in the create flow. Change both.
 
+## App structure (LNK-16)
+
+Every signed-in screen has a real URL under `/app` (the landing page will own `/`, and `/app/*` can't
+collide with a short link's `/:slug`; `app` is a reserved slug and `worker/routes/app-shell.ts` serves
+the SPA at bare `/app`). Routing is `src/lib/router.ts` + `src/lib/Link.tsx`, a few dozen lines on the
+History API, no dependency. Routes are listed in `src/App.tsx`:
+
+- `/app` → `/app/links/new?welcome=1` when you have no links (onboarding is making your first link,
+  no setup forms), else `/app/links`.
+- `/app/links` (search, Active / Off, sort; all in the query string), `/app/links/new`,
+  `/app/links/:id` (cover, copy, edit, turn off, performance), `/app/links/:id/edit`,
+  `/app/settings` (name, photo, email, sign out, delete account), `/app/reports` (admins).
+- Signed out, any `/app/*` URL shows sign-in in place, so you land where you meant to go.
+- A link page is one form (`src/features/links/LinkForm.tsx`): fields on the left (destination, link
+  name, cover photo, title, description), the live card on the right.
+- A profile photo is a 128px JPEG data URL saved with Better Auth's `update-user` on the user row; no
+  storage of its own.
+
 ## Covers (LNK-17)
 
 A cover is a photo you upload: pick a PNG/JPEG/WebP (click or drag & drop) → `ImageCropper` at 1.91:1
@@ -176,14 +194,16 @@ A cover is a photo you upload: pick a PNG/JPEG/WebP (click or drag & drop) → `
 templates and no brand kit; the only personal info we keep is the account itself (name, photo, email).
 Templates come back later as their own feature.
 
-- `src/features/editor/Editor.tsx` is the whole cover step. Its saved design is
+- `src/features/editor/useCover.ts` holds the cover's state and export; `CoverPhotoField` is its
+  control in the form and `CardPreview` shows it live (and holds the artboard export reads). Its saved design is
   `{ templateId: 'plain-upload', fields: { imageUrl, destination: { label, visible } } }`, stored
   beside the cover (`PUT /api/covers/:id/design`) so editing a link reopens its photo. The badge
   text always comes from the destination and is not editable (trust rule); the user can only hide it.
 - A cover is required: `POST /api/links` 400s without a `coverKey` (there is no fallback image, so a
   link without one would serve a broken card).
 - Old links made with a template (or before designs were saved) have no photo to reopen: the editor
-  shows their current cover and asks for a photo to replace it.
+  shows their current cover and asks for a photo to replace it. Editing only the title or
+  description keeps the cover as it is (no new upload, so no new image URL).
 - Brand images uploaded before LNK-17 stay in KV unreferenced; `migrations/0005` drops `brand_kits`.
 
 ## Safety (LNK-9)

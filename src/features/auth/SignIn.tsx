@@ -1,10 +1,15 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { ApiError, sendSignInCode, signInWithCode, startGoogleSignIn } from '@/lib/api';
 
 interface SignInProps {
   googleEnabled: boolean;
   onSignedIn: () => void;
+  /** Where Google sends you back to once you're in. */
+  returnTo?: string;
 }
+
+/** Seconds before "Resend code" works again, so an impatient double-tap doesn't burn a code. */
+export const RESEND_COOLDOWN_S = 30;
 
 function messageFor(error: unknown): string {
   if (error instanceof ApiError) {
@@ -20,12 +25,20 @@ function messageFor(error: unknown): string {
 }
 
 /** One screen: Google, or email → 6-digit code. No marketing. */
-export function SignIn({ googleEnabled, onSignedIn }: SignInProps) {
+export function SignIn({ googleEnabled, onSignedIn, returnTo = '/app' }: SignInProps) {
   const [email, setEmail] = useState('');
   const [code, setCode] = useState('');
   const [stage, setStage] = useState<'email' | 'code'>('email');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [resendIn, setResendIn] = useState(0);
+  const [resent, setResent] = useState(false);
+
+  useEffect(() => {
+    if (resendIn <= 0) return;
+    const timer = setTimeout(() => setResendIn((s) => s - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendIn]);
 
   async function handleEmail(event: FormEvent) {
     event.preventDefault();
@@ -34,6 +47,7 @@ export function SignIn({ googleEnabled, onSignedIn }: SignInProps) {
     try {
       await sendSignInCode(email.trim());
       setStage('code');
+      setResendIn(RESEND_COOLDOWN_S);
     } catch (e) {
       setError(messageFor(e));
     } finally {
@@ -54,11 +68,27 @@ export function SignIn({ googleEnabled, onSignedIn }: SignInProps) {
     }
   }
 
+  async function handleResend() {
+    setBusy(true);
+    setError(null);
+    setResent(false);
+    try {
+      await sendSignInCode(email.trim());
+      setCode('');
+      setResent(true);
+      setResendIn(RESEND_COOLDOWN_S);
+    } catch (e) {
+      setError(messageFor(e));
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function handleGoogle() {
     setBusy(true);
     setError(null);
     try {
-      const { url } = await startGoogleSignIn();
+      const { url } = await startGoogleSignIn(returnTo);
       window.location.assign(url);
     } catch (e) {
       setError(messageFor(e));
@@ -119,17 +149,29 @@ export function SignIn({ googleEnabled, onSignedIn }: SignInProps) {
           <button type="submit" className="primary wide" disabled={busy || code.length !== 6}>
             {busy ? 'Signing in…' : 'Sign in'}
           </button>
-          <button
-            type="button"
-            className="link"
-            onClick={() => {
-              setStage('email');
-              setCode('');
-              setError(null);
-            }}
-          >
-            Use a different email
-          </button>
+          {resent && <p className="muted small">Sent a new code. Use the newest email.</p>}
+          <div className="row-between">
+            <button
+              type="button"
+              className="link"
+              onClick={handleResend}
+              disabled={busy || resendIn > 0}
+            >
+              {resendIn > 0 ? `Resend code in ${resendIn}s` : 'Resend code'}
+            </button>
+            <button
+              type="button"
+              className="link"
+              onClick={() => {
+                setStage('email');
+                setCode('');
+                setError(null);
+                setResent(false);
+              }}
+            >
+              Use a different email
+            </button>
+          </div>
         </form>
       )}
 
