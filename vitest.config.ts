@@ -6,9 +6,9 @@ const alias = {
   '@': fileURLToPath(new URL('./src', import.meta.url)),
 };
 
-// Two projects: the SPA runs in jsdom, the Worker runs in node and is exercised
-// through `app.request()` rather than a real workerd instance. Swap the worker
-// project for @cloudflare/vitest-pool-workers once a test needs real bindings.
+// Two projects: the SPA runs in jsdom. The Worker runs inside real
+// workerd/Miniflare via @cloudflare/vitest-plugin, with D1 migrations
+// applied before each test file — see worker/vitest.config.ts.
 export default defineConfig({
   test: {
     projects: [
@@ -23,14 +23,7 @@ export default defineConfig({
           include: ['src/**/*.test.{ts,tsx}'],
         },
       },
-      {
-        test: {
-          name: 'worker',
-          environment: 'node',
-          globals: true,
-          include: ['worker/**/*.test.ts'],
-        },
-      },
+      './worker/vitest.config.ts',
     ],
   },
 });

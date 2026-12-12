@@ -15,29 +15,7 @@ The full concept, competitor teardown, pricing and decisions log live in
 [`docs/link-app.md`](./docs/link-app.md). Read it before making a product call; if it doesn't
 answer the question, ask Ahmed rather than guessing.
 
-## Trust is the #1 risk (decided 2026-12-11)
-
-The sender must be comfortable sending a Linqlet link, and the receiver comfortable clicking it.
-An unknown domain wrapping a link looks like a shortener or phishing. These are core to the
-product, not extras — don't trade them away for convenience:
-
-- **Custom domains are the paid tier (LNK-15).** The user's own subdomain (`go.theirname.com`)
-  via one CNAME, served with Cloudflare for SaaS custom hostnames. Not `user.linqlet.com` (X
-  still shows linqlet.com) and not root domains. Free plan = `linqlet.com/slug`. Resolve links by
-  `(Host, slug)`, never by slug alone.
-- **Destination badge on every cover by default (LNK-6):** a small `cal.com/ahmed` label or the
-  destination's logo, so the receiver knows where it goes before clicking.
-- **Readable, user-chosen slugs (LNK-4)** like `/book-a-call`; the random 7-char base62 slug is
-  only the fallback. Uniqueness is on `(domain, slug)`. The links table has a **nullable
-  `domain` column from the first migration** (null = linqlet.com) so LNK-15 needs no migration
-  rewrite.
-- **The "+" preview page (LNK-9):** `linqlet.com/book-a-call+` shows a plain, transparent page
-  with the real destination URL and the creator's name, then lets them continue. It is opt-in
-  and is the **only** human-facing page on the redirect path (see the redirect rule).
-- **Strict destination allow-list.** One flagged link on the shared domain breaks every user's
-  links on X and LinkedIn. Don't loosen it to make a feature easier.
-
-## The two rules that define the product
+## The rules that define the product
 
 ### 1. The redirect rule
 
@@ -52,9 +30,6 @@ One URL, two audiences, decided on the server:
 client-side `window.location`. A human must never see a Linqlet page on the way through. If you
 find yourself rendering UI for the human path, you have broken the product.
 
-The one exception is the opt-in **"+" preview page**: only when the URL ends in `+`, the person
-gets a plain page showing the real destination and the creator. Without the `+`, it's a 302.
-
 Detection is server-side only, on `User-Agent`. Unknown agents are treated as people.
 
 ### 2. The X card rules
@@ -67,8 +42,8 @@ card needs must be in the first HTML response, server-rendered by the Worker.
   (`og:title`, `og:description`, `og:image`, `og:url`, `og:type`) for every other platform.
 - `twitter:image` / `og:image` must be an **absolute `https://` URL**. No relative paths, no
   protocol-relative `//`, no `http://`.
-- Cover images are **1200×630** (1.91:1) and **under 5 MB**. Serve them as PNG or JPEG from R2
-  with a long-lived `Cache-Control` and a content-hashed key.
+- Cover images are **1200×630** (1.91:1) and **under 5 MB**. Serve them as PNG or JPEG from
+  Workers KV (R2 later) with a long-lived `Cache-Control` and a versioned URL.
 - No redirect, no `noindex`, and no auth wall on the crawler response — X will not follow a
   surprise into a card.
 - Changing a cover for a URL X has already seen needs a new image URL; X caches aggressively.
@@ -76,10 +51,32 @@ card needs must be in the first HTML response, server-rendered by the Worker.
 LNK-3 is the gate test for all of this: if the card does not render in a real X DM, stop and
 rethink before building further.
 
+### 3. The trust rule
+
+**(Decided 2026-12-11.)** Trust is the #1 risk: the sender has to be comfortable sending the
+link, and the receiver comfortable clicking it. An unknown domain wrapping a link reads as a
+shortener or phishing. These fixes are core product, not extras:
+
+- **Custom domains are the paid tier.** A user points their own subdomain (`go.theirname.com`) at
+  Linqlet with one CNAME, via Cloudflare for SaaS custom hostnames. Never `user.linqlet.com` — X
+  still renders `linqlet.com` as the domain either way — and never the user's root domain. Free
+  plan is `linqlet.com/slug`. Pricing is anchored on custom domains, not feature gates elsewhere.
+- **Every cover shows a destination badge by default** (e.g. `cal.com/ahmed`), so the receiver
+  sees what they're actually clicking before they click it.
+- **Slugs are readable and user-chosen** (`/book-a-call`), falling back to random base62 only when
+  the user doesn't set one. Slugs are unique per `(domain, slug)`, not globally — the `links`
+  table has a nullable `domain` column for this.
+- **Appending `+` to a link shows a plain preview page** with the destination and the creator,
+  instead of redirecting. This is the one deliberate exception to the no-interstitial rule in
+  §1 — it's opt-in by the person following the link, not something Linqlet shows by default.
+- **Strict destination allow-list.** Wrapping arbitrary URLs is how this becomes a phishing or
+  shortener-abuse vector; destinations are checked against an allow-list, not accepted freely.
+
 ## Stack (settled — do not re-litigate)
 
 Vite + React + TypeScript SPA, **one** Cloudflare Worker serving both the Static Assets SPA and
-the Hono API, D1 for data, R2 for cover images, Better Auth on D1, Motion (motion.dev) for
+the Hono API, D1 for data, Workers KV for cover images (R2 later — it needs a payment method on the
+Cloudflare account), Better Auth on D1, Motion (motion.dev) for
 interaction, `@neaticons/react` for icons.
 
 ## Folder ownership
@@ -108,7 +105,7 @@ Rules:
 
 | Command             | What it does                                                                                                      |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`       | Vite dev server with the Worker running in real workerd, D1 and R2 bound locally. SPA and `/api/*` on one origin. |
+| `npm run dev`       | Vite dev server with the Worker running in real workerd, D1 and KV bound locally. SPA and `/api/*` on one origin. |
 | `npm run build`     | `typecheck` then the SPA + Worker production build into `dist/`.                                                  |
 | `npm run preview`   | Serve the production build locally.                                                                               |
 | `npm run typecheck` | `tsc --build` across all three TS projects.                                                                       |
@@ -125,6 +122,25 @@ D1 migrations:
 npx wrangler d1 migrations create linqlet-db <name>
 npx wrangler d1 migrations apply linqlet-db --local   # then --remote
 ```
+
+## Auth (LNK-5)
+
+Better Auth on D1, mounted at `/api/auth/*` (`worker/routes/auth.ts`, `worker/lib/auth.ts`).
+`loadUser` (`worker/lib/session.ts`) sets `userId` from the session cookie on every `/api/*`
+request; routes that need a user 401 without it. `GET /api/me` returns the user and which sign-in
+methods are configured. `DELETE /api/account` soft-deletes the user (`user.deletedAt`), drops their
+sessions and disables their links; a soft-deleted user can't sign back in.
+
+Secrets (`npx wrangler secret put NAME`; locally, put them in `.dev.vars`, see `.dev.vars.example`):
+
+| Name                                        | Required | What                                                                                                                   |
+| ------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                        | yes      | Signs sessions. `openssl rand -base64 32`.                                                                             |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no       | Google OAuth. Redirect URI: `https://<host>/api/auth/callback/google`. The Google button hides when unset.             |
+| `RESEND_API_KEY`                            | no       | Sends sign-in codes. Unset: the code is logged instead (`wrangler tail` / Workers logs).                               |
+| `EMAIL_FROM` (var)                          | no       | Sender, e.g. `Linqlet <login@yourdomain.com>`. Default `onboarding@resend.dev` only delivers to your own Resend email. |
+
+The auth tables are `migrations/0002_auth.sql`, generated from the options in `worker/lib/auth.ts`.
 
 ## How to work here
 
@@ -146,5 +162,5 @@ npx wrangler d1 migrations apply linqlet-db --local   # then --remote
   files and requires a new `cloudflare.config.ts`, which the `wrangler` CLI itself does not read
   yet — so v2 would mean two config files disagreeing about the same bindings. Revisit when
   wrangler reads `cloudflare.config.ts`.
-- `wrangler.jsonc` ships a placeholder `database_id`. Replace it with the real id from
-  `wrangler d1 create linqlet-db` before the first remote deploy (LNK-13).
+- The destination allow-list exists twice: `worker/lib/allowlist.ts` (the source of truth) and a
+  copy in `src/lib/destination.ts` for instant feedback in the create flow. Change both.
