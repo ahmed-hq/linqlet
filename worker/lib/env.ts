@@ -24,6 +24,14 @@ export interface Env {
   RESEND_API_KEY?: string;
   /** Var. Sender for sign-in codes, e.g. `Linqlet <login@yourdomain.com>`. */
   EMAIL_FROM?: string;
+  /**
+   * Secret. Google Web Risk API key (LNK-9). Unset: destinations aren't
+   * checked against Web Risk (the allow-list still applies) and a warning
+   * is logged.
+   */
+  WEB_RISK_API_KEY?: string;
+  /** Var or secret. Comma-separated emails allowed into `/api/admin/*`. */
+  ADMIN_EMAILS?: string;
 }
 
 /**

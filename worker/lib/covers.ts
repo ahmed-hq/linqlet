@@ -28,3 +28,12 @@ export async function putCover(
 ): Promise<void> {
   await env.COVERS.put(key, body, { metadata: { contentType } satisfies CoverMetadata });
 }
+
+/**
+ * True only for keys this user's own `POST /api/covers` could have produced.
+ * Without this check a caller could point a link (or their brand kit) at any
+ * KV key, another user's upload or anything else, which then gets served.
+ */
+export function isOwnCoverKey(userId: string, key: string): boolean {
+  return /^covers\/[^/]+\/[0-9a-f-]{36}$/.test(key) && key.startsWith(`covers/${userId}/`);
+}

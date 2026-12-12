@@ -1,4 +1,5 @@
 import type { Env } from './env';
+import { logDisableStatement, type DisableSource } from './safety';
 
 export interface Link {
   id: string;
@@ -90,6 +91,7 @@ export const RESERVED_SLUGS: readonly string[] = [
   'assets',
   'static',
   'www',
+  'report',
 ];
 
 export function isReservedSlug(slug: string): boolean {
@@ -229,14 +231,21 @@ export async function updateLink(
   };
 }
 
-export async function disableLink(env: Env, id: string): Promise<Link | null> {
+/** Disables a link and records who did it and why in `disable_log`. */
+export async function disableLink(
+  env: Env,
+  id: string,
+  by: { source: DisableSource; reason: string },
+): Promise<Link | null> {
+  const current = await getLinkById(env, id);
+  if (!current) return null;
   const updatedAt = new Date().toISOString();
-  const result = await env.DB.prepare(
-    `UPDATE links SET status = 'disabled', updated_at = ? WHERE id = ?`,
-  )
-    .bind(updatedAt, id)
-    .run();
-
-  if (!result.meta.changes) return null;
-  return getLinkById(env, id);
+  await env.DB.batch([
+    env.DB.prepare(`UPDATE links SET status = 'disabled', updated_at = ? WHERE id = ?`).bind(
+      updatedAt,
+      id,
+    ),
+    logDisableStatement(env, { linkId: id, userId: current.userId, ...by }),
+  ]);
+  return { ...current, status: 'disabled', updatedAt };
 }

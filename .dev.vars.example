@@ -4,3 +4,5 @@ BETTER_AUTH_SECRET=change-me-to-32-plus-random-characters
 # GOOGLE_CLIENT_ID=
 # GOOGLE_CLIENT_SECRET=
 # RESEND_API_KEY=
+# WEB_RISK_API_KEY=
+# ADMIN_EMAILS=you@example.com

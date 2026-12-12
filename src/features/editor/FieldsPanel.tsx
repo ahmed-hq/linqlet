@@ -180,6 +180,7 @@ function CommonFields<T extends BaseFields>({
   const themeId = useId();
   const destinationId = useId();
   const visibleId = useId();
+  const logoId = useId();
 
   return (
     <div>
@@ -223,6 +224,23 @@ function CommonFields<T extends BaseFields>({
           })
         }
       />
+
+      {fields.logo && (
+        <>
+          <label htmlFor={logoId}>Show logo</label>
+          <input
+            id={logoId}
+            type="checkbox"
+            checked={fields.logo.visible}
+            onChange={(event) =>
+              onChange({
+                ...fields,
+                logo: fields.logo && { ...fields.logo, visible: event.target.checked },
+              })
+            }
+          />
+        </>
+      )}
     </div>
   );
 }

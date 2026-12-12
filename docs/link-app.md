@@ -230,6 +230,7 @@ Questions:
 - **2026-12-10:** Named **Linqlet**.
 - **2026-12-11:** LNK-3 passed: the card renders in a real X DM.
 - **2026-12-11:** Trust is the #1 risk. Fixes, all core: custom subdomain via Cloudflare for SaaS as the paid tier (not `user.linqlet.com`, not root domains; LNK-15), destination badge on every cover (LNK-6), readable user-chosen slugs unique per `(domain, slug)` with a nullable `domain` column from day one (LNK-4), the "+" preview page (LNK-9), strict allow-list. Free plan = `linqlet.com/slug`.
+- **2026-12-12:** LNK-8 brand kit is built as the seller profile (name, X handle, one-line headline, photo, logo, accent, light/dark), keyed by user, so future offer cards can read from it. LNK-9 safety: Google Web Risk on create/edit plus a daily re-check, per-user rate limits, a public `/report/:slug` page and an `ADMIN_EMAILS` kill switch. The "+" preview page is not part of this PR.
 
 ---
 

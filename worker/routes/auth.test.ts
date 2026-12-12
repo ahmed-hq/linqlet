@@ -49,6 +49,7 @@ describe('auth', () => {
     const res = await get('/api/me');
     await expect(res.json()).resolves.toEqual({
       user: null,
+      isAdmin: false,
       providers: { google: false, emailOtp: true },
     });
   });

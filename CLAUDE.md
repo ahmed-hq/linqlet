@@ -114,6 +114,8 @@ Rules:
 | `npm test`          | Vitest once (spa + worker projects). `npm run test:watch` to watch.                                               |
 | `npm run deploy`    | Build, then `wrangler deploy`.                                                                                    |
 
+Previewing a PR: `npm run pr <number>` checks it out, installs, and starts the dev server in the browser. `npm run dev` creates `.dev.vars` from the example if missing and applies local D1 migrations first (`predev`). In the Claude Code desktop app, `.claude/launch.json` lets Claude start it in the Browser pane (ask "preview the app"). Sign-in codes print in the dev server output when `RESEND_API_KEY` is unset.
+
 Before you call anything done: `npm run lint && npm run typecheck && npm test && npm run build`.
 
 D1 migrations:
@@ -139,6 +141,8 @@ Secrets (`npx wrangler secret put NAME`; locally, put them in `.dev.vars`, see `
 | `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no       | Google OAuth. Redirect URI: `https://<host>/api/auth/callback/google`. The Google button hides when unset.             |
 | `RESEND_API_KEY`                            | no       | Sends sign-in codes. Unset: the code is logged instead (`wrangler tail` / Workers logs).                               |
 | `EMAIL_FROM` (var)                          | no       | Sender, e.g. `Linqlet <login@yourdomain.com>`. Default `onboarding@resend.dev` only delivers to your own Resend email. |
+| `WEB_RISK_API_KEY`                          | no       | Google Web Risk key (LNK-9). Unset: destinations aren't checked against Web Risk (allow-list still applies).           |
+| `ADMIN_EMAILS` (var or secret)              | no       | Comma-separated emails that can use `/api/admin/*` and see Reports in the app.                                         |
 
 The auth tables are `migrations/0002_auth.sql`, generated from the options in `worker/lib/auth.ts`.
 
@@ -164,3 +168,22 @@ The auth tables are `migrations/0002_auth.sql`, generated from the options in `w
   wrangler reads `cloudflare.config.ts`.
 - The destination allow-list exists twice: `worker/lib/allowlist.ts` (the source of truth) and a
   copy in `src/lib/destination.ts` for instant feedback in the create flow. Change both.
+
+## Brand kit (LNK-8)
+
+One kit per user in `brand_kits` (`worker/lib/brand-kit.ts`, `worker/routes/brand-kit.ts`,
+`src/features/brand-kit/`): name, X handle, one-line headline, avatar, logo, accent color, light/dark.
+New covers start from it (`Editor`'s `brand` prop); per-cover edits never write back. It is also the
+**seller profile** future offer cards will read from, keyed by `user_id` so an `offers` table can
+reference it. Images upload through `POST /api/covers` and are served to their owner at
+`/api/brand-kit/image/:kind`.
+
+## Safety (LNK-9)
+
+- `worker/lib/safety.ts`: Google Web Risk check on create and on destination change (24h D1 cache
+  in `url_verdicts`, fails open when the key is unset or Google is down: the allow-list still
+  applies), per-user fixed-window rate limits in D1 (`rate_limits`, 429 with a friendly `message`),
+  the daily cron re-check (`triggers.crons` in `wrangler.jsonc`), and `disable_log`.
+- Every disable goes through `disableLink` / `disableAccount` so it is logged with a source and reason.
+- `/report/:slug` is a plain server-rendered form (`worker/routes/report.ts`); reports land in `reports`.
+- `/api/admin/*` (`worker/routes/admin.ts`) is gated by `ADMIN_EMAILS`.

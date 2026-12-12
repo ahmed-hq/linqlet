@@ -61,3 +61,29 @@ describe('Editor', () => {
     });
   });
 });
+
+describe('Editor with a brand kit', () => {
+  const brand = {
+    name: 'Ahmed Walid',
+    headline: 'I design landing pages',
+    avatarUrl: null,
+    logoUrl: '/api/brand-kit/image/logo?v=1',
+    accentColor: '#16a34a',
+    theme: 'dark' as const,
+  };
+
+  it('prefills every cover from the kit', () => {
+    render(<Editor brand={brand} />);
+    expect(screen.getByLabelText('Name')).toHaveValue('Ahmed Walid');
+    expect(screen.getByLabelText('Offer')).toHaveValue('I design landing pages');
+    expect(screen.getByLabelText('Theme')).toHaveValue('dark');
+    expect(screen.getAllByTestId('cover-logo').length).toBeGreaterThan(0);
+  });
+
+  it('lets a cover hide the logo without touching the kit', () => {
+    render(<Editor brand={brand} />);
+    fireEvent.click(screen.getByLabelText('Show logo'));
+    expect(screen.queryAllByTestId('cover-logo')).toHaveLength(0);
+    expect(brand.logoUrl).toBe('/api/brand-kit/image/logo?v=1');
+  });
+});

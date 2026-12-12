@@ -6,7 +6,11 @@ import { cover } from './routes/cover';
 import { redirect } from './routes/redirect';
 import { links } from './routes/links';
 import { auth } from './routes/auth';
+import { brandKit } from './routes/brand-kit';
+import { admin } from './routes/admin';
+import { report } from './routes/report';
 import { loadUser } from './lib/session';
+import { recheckActiveLinks } from './lib/safety';
 
 /**
  * The single Worker in front of everything. `/api/*` is the Hono API, `/c/*`
@@ -18,6 +22,9 @@ export const app = new Hono<AppBindings>()
   .route('/api', health)
   .route('/api', auth)
   .route('/api', links)
+  .route('/api', brandKit)
+  .route('/api', admin)
+  .route('/', report)
   .route('/', cover)
   .route('/', redirect);
 
@@ -42,4 +49,8 @@ app.onError((err, c) => {
 
 export default {
   fetch: app.fetch,
+  // LNK-9: daily Web Risk re-check of active links (cron in wrangler.jsonc).
+  scheduled(_controller, env, ctx) {
+    ctx.waitUntil(recheckActiveLinks(env).then((r) => console.log('[safety] re-check', r)));
+  },
 } satisfies ExportedHandler<AppBindings['Bindings']>;

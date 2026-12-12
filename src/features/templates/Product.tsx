@@ -7,7 +7,7 @@ export function Product({ fields }: { fields: ProductFields }) {
   const dark = theme === 'dark';
 
   return (
-    <ArtboardFrame accentColor={accentColor} theme={theme}>
+    <ArtboardFrame accentColor={accentColor} theme={theme} logo={fields.logo}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 40, flex: 1 }}>
         <div
           style={{
