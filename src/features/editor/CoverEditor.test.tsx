@@ -1,18 +1,62 @@
 import { fireEvent, render, screen } from '@testing-library/react';
+import { useState } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { Editor } from './Editor';
+import { CardPreview } from './CardPreview';
+import { CoverPhotoField } from './CoverPhotoField';
+import { useCover, type SavedDesign } from './useCover';
 import * as cropImageModule from './cropImage';
 import * as exportCoverModule from './exportCover';
 import * as renderArtboardModule from './renderArtboardToBlob';
-import * as downloadModule from './download';
 
 vi.mock('./cropImage', () => ({ cropImageToDataUrl: vi.fn() }));
 vi.mock('./exportCover', () => ({ exportCover: vi.fn() }));
 vi.mock('./renderArtboardToBlob', () => ({ renderArtboardToBlob: vi.fn() }));
-vi.mock('./download', () => ({ downloadBlob: vi.fn() }));
 
 const PHOTO = 'data:image/png;base64,photo';
 const photoFile = new File(['x'], 'me.png', { type: 'image/png' });
+
+/** The cover as the link pages use it: the control in the form, the artboard in the preview. */
+function Harness({
+  label = 'cal.com/ahmed',
+  initialDesign,
+  currentCoverUrl,
+}: {
+  label?: string;
+  initialDesign?: SavedDesign | null;
+  currentCoverUrl?: string;
+}) {
+  const cover = useCover({ destinationLabel: label, initialDesign });
+  const [result, setResult] = useState<string>('');
+  return (
+    <>
+      <CoverPhotoField
+        cover={cover}
+        destinationLabel={label}
+        hasOldCover={Boolean(currentCoverUrl) && !cover.fields}
+      />
+      <CardPreview
+        cover={cover}
+        title="Book a call"
+        description="Grab 15 minutes"
+        domain="linqlet.com"
+        currentCoverUrl={currentCoverUrl}
+      />
+      <p>changed: {String(cover.changed)}</p>
+      <button
+        type="button"
+        onClick={() =>
+          cover.exportCover().then(
+            ({ design }) => setResult(JSON.stringify(design)),
+            (error: Error) => setResult(error.message),
+          )
+        }
+      >
+        Export
+      </button>
+      <output>{result}</output>
+    </>
+  );
+}
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -20,27 +64,24 @@ beforeEach(() => {
   URL.revokeObjectURL = vi.fn();
   vi.mocked(cropImageModule.cropImageToDataUrl).mockReturnValue(PHOTO);
   vi.mocked(renderArtboardModule.renderArtboardToBlob).mockReturnValue(vi.fn());
+  vi.mocked(exportCoverModule.exportCover).mockResolvedValue(new Blob(['png']));
 });
 
-/** Pick a file, then accept the crop. */
 function choosePhoto(label = 'Cover photo') {
   fireEvent.change(screen.getByLabelText(label), { target: { files: [photoFile] } });
   fireEvent.click(screen.getByRole('button', { name: 'Use photo' }));
 }
 
-describe('Editor', () => {
-  it('starts with just a big photo upload area: no template picker, no fields', () => {
-    render(<Editor />);
-
+describe('cover editor', () => {
+  it('starts with a photo upload area and an empty preview', () => {
+    render(<Harness />);
     expect(screen.getByText(/drop a photo here/i)).toBeInTheDocument();
+    expect(screen.getByText('Your cover photo shows here')).toBeInTheDocument();
     expect(screen.queryByText('Template')).not.toBeInTheDocument();
-    expect(screen.queryByLabelText('Name')).not.toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: 'Export PNG' })).not.toBeInTheDocument();
   });
 
-  it('crops a picked photo at 1200x630, then shows the cover with the destination badge', () => {
-    render(<Editor destinationLabel="cal.com/ahmed" />);
-
+  it('crops a picked photo at 1200x630 and shows it live with the badge, title and description', () => {
+    render(<Harness />);
     fireEvent.change(screen.getByLabelText('Cover photo'), { target: { files: [photoFile] } });
     expect(screen.getByTestId('crop-source-image')).toHaveAttribute('src', 'blob:raw-upload');
     fireEvent.click(screen.getByRole('button', { name: 'Use photo' }));
@@ -51,26 +92,24 @@ describe('Editor', () => {
     );
     expect(screen.getAllByAltText('Your cover')[0]).toHaveAttribute('src', PHOTO);
     expect(screen.getAllByText('cal.com/ahmed').length).toBeGreaterThan(0);
-    expect(screen.getByRole('button', { name: 'Export PNG' })).toBeEnabled();
+    expect(screen.getByText('Book a call')).toBeInTheDocument();
+    expect(screen.getByText('Grab 15 minutes')).toBeInTheDocument();
+    expect(screen.getByText('changed: true')).toBeInTheDocument();
   });
 
   it('goes back to the upload area when the crop is cancelled', () => {
-    render(<Editor />);
-
+    render(<Harness />);
     fireEvent.change(screen.getByLabelText('Cover photo'), { target: { files: [photoFile] } });
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-
     expect(screen.getByText(/drop a photo here/i)).toBeInTheDocument();
     expect(URL.revokeObjectURL).toHaveBeenCalledWith('blob:raw-upload');
   });
 
   it('"Change photo" redoes the photo', () => {
-    render(<Editor />);
+    render(<Harness />);
     choosePhoto();
-
     vi.mocked(cropImageModule.cropImageToDataUrl).mockReturnValue('data:image/png;base64,second');
     choosePhoto('Change photo file');
-
     expect(screen.getAllByAltText('Your cover')[0]).toHaveAttribute(
       'src',
       'data:image/png;base64,second',
@@ -78,74 +117,51 @@ describe('Editor', () => {
   });
 
   it('shows the badge by default and lets the user hide it', () => {
-    render(<Editor destinationLabel="cal.com/ahmed" />);
+    render(<Harness />);
     choosePhoto();
-
     const toggle = screen.getByRole('checkbox', { name: /where the link goes/i });
     expect(toggle).toBeChecked();
-
     fireEvent.click(toggle);
-
     // Only the label next to the toggle is left.
     expect(screen.queryAllByText('cal.com/ahmed')).toHaveLength(0);
   });
 
-  it('downloads the cover as a PNG when nothing takes the submit', async () => {
-    const blob = new Blob(['x']);
-    vi.mocked(exportCoverModule.exportCover).mockResolvedValue(blob);
-    render(<Editor />);
+  it('exports the cover with a photo-only design', async () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
+    expect(await screen.findByText('Add a cover photo first.')).toBeInTheDocument();
+
     choosePhoto();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Export PNG' }));
-
+    fireEvent.click(screen.getByRole('button', { name: 'Export' }));
     await vi.waitFor(() =>
-      expect(downloadModule.downloadBlob).toHaveBeenCalledWith(blob, 'cover.png'),
+      expect(JSON.parse(screen.getByRole('status').textContent ?? '')).toEqual({
+        templateId: 'plain-upload',
+        fields: { imageUrl: PHOTO, destination: { label: 'cal.com/ahmed', visible: true } },
+      }),
     );
-  });
-
-  it('submits the cover with a photo-only design, and shows a failure under the button', async () => {
-    const blob = new Blob(['png'], { type: 'image/png' });
-    vi.mocked(exportCoverModule.exportCover).mockResolvedValue(blob);
-    const onSubmit = vi
-      .fn()
-      .mockRejectedValueOnce(new Error('The cover is over 5 MB.'))
-      .mockResolvedValue(undefined);
-    render(
-      <Editor destinationLabel="cal.com/ahmed" onSubmit={onSubmit} submitLabel="Create link" />,
-    );
-    choosePhoto();
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('The cover is over 5 MB.');
-
-    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
-    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalledTimes(2));
-    expect(onSubmit).toHaveBeenLastCalledWith(blob, {
-      templateId: 'plain-upload',
-      fields: { imageUrl: PHOTO, destination: { label: 'cal.com/ahmed', visible: true } },
-    });
   });
 
   describe('editing a saved cover', () => {
     it('reopens its photo and badge setting, with the badge text from the current destination', () => {
       render(
-        <Editor
-          destinationLabel="cal.com/new"
+        <Harness
+          label="cal.com/new"
           initialDesign={{
             templateId: 'plain-upload',
             fields: {
               imageUrl: PHOTO,
               destination: { label: 'cal.com/old', visible: false },
-              theme: 'dark',
-              accentColor: '#000',
             },
           }}
         />,
       );
-
       expect(screen.getAllByAltText('Your cover')[0]).toHaveAttribute('src', PHOTO);
       expect(screen.getByRole('checkbox', { name: /where the link goes/i })).not.toBeChecked();
       expect(screen.getByText(/cal\.com\/new/)).toBeInTheDocument();
+      // Reopening is not a change: saving a title alone keeps the cover.
+      expect(screen.getByText('changed: false')).toBeInTheDocument();
+      fireEvent.click(screen.getByRole('checkbox', { name: /where the link goes/i }));
+      expect(screen.getByText('changed: true')).toBeInTheDocument();
     });
 
     it.each([
@@ -156,26 +172,15 @@ describe('Editor', () => {
       ],
       ['no saved design', null],
     ])('for %s: shows the current cover and asks for a photo to replace it', (_name, design) => {
-      render(<Editor initialDesign={design} currentCoverUrl="/c/abc/2.png" />);
-
+      render(<Harness initialDesign={design} currentCoverUrl="/c/abc/2.png" />);
       expect(screen.getByAltText('Current cover')).toHaveAttribute('src', '/c/abc/2.png');
       expect(screen.getByText(/choose a photo to replace this cover/i)).toBeInTheDocument();
       expect(screen.getByLabelText('Cover photo')).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'Export PNG' })).not.toBeInTheDocument();
-    });
+      expect(screen.getByText('changed: false')).toBeInTheDocument();
 
-    it('replaces an old cover once a photo is chosen', () => {
-      render(
-        <Editor
-          initialDesign={{ templateId: 'intro', fields: {} }}
-          currentCoverUrl="/c/abc/2.png"
-          submitLabel="Save changes"
-        />,
-      );
       choosePhoto();
-
       expect(screen.queryByAltText('Current cover')).not.toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Save changes' })).toBeEnabled();
+      expect(screen.getByText('changed: true')).toBeInTheDocument();
     });
   });
 });

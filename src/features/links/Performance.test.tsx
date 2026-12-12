@@ -1,20 +1,7 @@
-import { fireEvent, render, screen } from '@testing-library/react';
+import { render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { StatsPanel } from './StatsPanel';
-import type { Link, LinkStats } from '@/lib/api';
-
-const LINK: Link = {
-  id: 'l1',
-  slug: 'book-a-call',
-  domain: null,
-  destinationUrl: 'https://cal.com/ahmed',
-  title: 'Book a call',
-  description: '',
-  coverKey: 'covers/u/x',
-  coverVersion: 1,
-  status: 'active',
-  createdAt: '2026-12-01T00:00:00Z',
-};
+import { Performance } from './Performance';
+import type { LinkStats } from '@/lib/api';
 
 const DAILY = Array.from({ length: 30 }, (_, i) => ({
   day: `2026-11-${String(i + 1).padStart(2, '0')}`,
@@ -47,15 +34,16 @@ function mockStats(stats: LinkStats | null) {
   );
 }
 
-describe('StatsPanel', () => {
+describe('Performance', () => {
   afterEach(() => vi.restoreAllMocks());
 
   it('shows totals, a 30-day bar, countries and referrers', async () => {
     mockStats(STATS);
-    render(<StatsPanel link={LINK} onClose={() => {}} />);
+    render(<Performance linkId="l1" />);
 
-    expect(await screen.findByText('card fetched')).toBeInTheDocument();
+    expect(await screen.findByText('card fetches')).toBeInTheDocument();
     expect(screen.getByText('clicks')).toBeInTheDocument();
+    expect(screen.getByText('last click')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: '4 clicks in the last 30 days' })).toBeInTheDocument();
     expect(screen.getByText('United Kingdom')).toBeInTheDocument();
     expect(screen.getByText('Unknown')).toBeInTheDocument();
@@ -73,19 +61,16 @@ describe('StatsPanel', () => {
       countries: [],
       referrers: [],
     });
-    render(<StatsPanel link={LINK} onClose={() => {}} />);
+    render(<Performance linkId="l1" />);
     expect(
       await screen.findByText(/Nobody has clicked yet, but the card was fetched/),
     ).toBeInTheDocument();
     expect(screen.getAllByText('Nothing yet.')).toHaveLength(2);
   });
 
-  it('shows an error, and goes back', async () => {
+  it('shows an error when the stats fail to load', async () => {
     mockStats(null);
-    const onClose = vi.fn();
-    render(<StatsPanel link={LINK} onClose={onClose} />);
+    render(<Performance linkId="l1" />);
     expect(await screen.findByRole('alert')).toHaveTextContent("Couldn't load the stats");
-    fireEvent.click(screen.getByRole('button', { name: 'Back to links' }));
-    expect(onClose).toHaveBeenCalled();
   });
 });

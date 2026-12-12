@@ -99,9 +99,13 @@ export const sendSignInCode = (email: string) =>
 export const signInWithCode = (email: string, otp: string) =>
   postJson<unknown>('/auth/sign-in/email-otp', { email, otp });
 
-/** Starts Google OAuth; resolves with the URL to send the browser to. */
-export const startGoogleSignIn = () =>
-  postJson<{ url: string }>('/auth/sign-in/social', { provider: 'google', callbackURL: '/' });
+/** Starts Google OAuth; resolves with the URL to send the browser to, which returns to `callbackURL`. */
+export const startGoogleSignIn = (callbackURL = '/app') =>
+  postJson<{ url: string }>('/auth/sign-in/social', { provider: 'google', callbackURL });
+
+/** Changes your name and photo (`image` is a URL or a small data URL; null removes it). */
+export const updateUser = (input: { name?: string; image?: string | null }) =>
+  postJson<{ status: boolean }>('/auth/update-user', input);
 
 export const signOut = () => postJson<unknown>('/auth/sign-out', {});
 
@@ -155,6 +159,9 @@ export interface CreateLinkInput {
 export const createLink = (input: CreateLinkInput) => postJson<Link>('/links', input);
 
 export const listLinks = () => api<{ links: Link[] }>('/links');
+
+/** One of your links. 404 `not_found` for a link that is missing or not yours. */
+export const getLink = (id: string) => api<Link>(`/links/${encodeURIComponent(id)}`);
 
 export interface UpdateLinkInput {
   title?: string;

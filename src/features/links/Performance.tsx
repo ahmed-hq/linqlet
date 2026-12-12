@@ -1,36 +1,33 @@
 import { useEffect, useState } from 'react';
-import { getLinkStats, type Link, type LinkStats } from '@/lib/api';
-import { clicksLabel, countryName, dateTimeLabel, shortLabel } from './format';
+import { getLinkStats, type LinkStats } from '@/lib/api';
+import { clicksLabel, countryName, dateTimeLabel } from './format';
 
 type State = { status: 'loading' } | { status: 'error' } | { status: 'ready'; stats: LinkStats };
 
-/** LNK-11: did they click? A small detail view: totals, a 30-day bar, top countries and referrers. */
-export function StatsPanel({ link, onClose }: { link: Link; onClose: () => void }) {
+/**
+ * LNK-11 on the link's own page: did they click? Totals, last click, a 30-day
+ * bar, top countries and referrers.
+ */
+export function Performance({ linkId }: { linkId: string }) {
   const [state, setState] = useState<State>({ status: 'loading' });
 
   useEffect(() => {
     let cancelled = false;
-    getLinkStats(link.id)
+    getLinkStats(linkId)
       .then((stats) => !cancelled && setState({ status: 'ready', stats }))
       .catch(() => !cancelled && setState({ status: 'error' }));
     return () => {
       cancelled = true;
     };
-  }, [link.id]);
+  }, [linkId]);
 
   return (
-    <div className="stats fade-in">
-      <div className="edit-link-head">
-        <h2>{shortLabel(link)}</h2>
-        <button type="button" className="link" onClick={onClose}>
-          Back to links
-        </button>
-      </div>
-
+    <section className="performance" aria-labelledby="performance-heading">
+      <h2 id="performance-heading">Performance</h2>
       {state.status === 'loading' && <p className="muted">Loading…</p>}
       {state.status === 'error' && <p role="alert">Couldn't load the stats. Try again later.</p>}
       {state.status === 'ready' && <StatsBody stats={state.stats} />}
-    </div>
+    </section>
   );
 }
 
@@ -45,19 +42,25 @@ function StatsBody({ stats }: { stats: LinkStats }) {
         </div>
         <div className="stat-tile">
           <strong>{stats.cards.toLocaleString()}</strong>
-          <span className="muted small">card fetched</span>
+          <span className="muted small">{stats.cards === 1 ? 'card fetch' : 'card fetches'}</span>
+        </div>
+        <div className="stat-tile">
+          <strong className="stat-text">
+            {stats.lastClickAt ? dateTimeLabel(stats.lastClickAt) : '—'}
+          </strong>
+          <span className="muted small">last click</span>
         </div>
       </div>
 
       <p className="muted small">
         {stats.clicks > 0
-          ? `First click ${dateTimeLabel(stats.firstClickAt)}, latest ${dateTimeLabel(stats.lastClickAt)}.`
+          ? `First click ${dateTimeLabel(stats.firstClickAt)}.`
           : stats.cards > 0
             ? `Nobody has clicked yet, but the card was fetched ${dateTimeLabel(stats.lastCardAt)}, so it has been shared somewhere.`
-            : 'No clicks yet.'}
+            : 'No clicks yet. Send the link in a DM and check back.'}
       </p>
 
-      <section className="step">
+      <section className="panel">
         <h3>Last 30 days</h3>
         <div
           className="bars"
@@ -99,7 +102,7 @@ function StatsBody({ stats }: { stats: LinkStats }) {
 
 function Breakdown({ title, rows }: { title: string; rows: [string, number][] }) {
   return (
-    <section className="step">
+    <section className="panel">
       <h3>{title}</h3>
       {rows.length === 0 ? (
         <p className="muted small">Nothing yet.</p>
