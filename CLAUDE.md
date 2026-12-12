@@ -114,7 +114,7 @@ Rules:
 | `npm test`          | Vitest once (spa + worker projects). `npm run test:watch` to watch.                                               |
 | `npm run deploy`    | Build, then `wrangler deploy`.                                                                                    |
 
-Previewing: `npm run dev` creates `.dev.vars` from the example if missing and applies local D1 migrations first (`predev`). In the Claude Code desktop app, `.claude/launch.json` lets Claude start it in the Browser pane (ask "preview the app"). Sign-in codes print in the dev server output when `RESEND_API_KEY` is unset.
+Previewing a PR: `npm run pr <number>` checks it out, installs, and starts the dev server in the browser. `npm run dev` creates `.dev.vars` from the example if missing and applies local D1 migrations first (`predev`). In the Claude Code desktop app, `.claude/launch.json` lets Claude start it in the Browser pane (ask "preview the app"). Sign-in codes print in the dev server output when `RESEND_API_KEY` is unset.
 
 Before you call anything done: `npm run lint && npm run typecheck && npm test && npm run build`.
 

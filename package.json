@@ -6,6 +6,7 @@
   "scripts": {
     "predev": "node scripts/ensure-dev-vars.mjs && CI=true wrangler d1 migrations apply linqlet-db --local",
     "dev": "vite",
+    "pr": "node scripts/pr.mjs",
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "deploy": "npm run build && wrangler deploy",
