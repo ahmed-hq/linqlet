@@ -11,8 +11,9 @@ paste into a DM stops looking like a raw URL and starts looking like it came fro
 **Wedge vs Prelinq:** taste + personal/brand covers (not GIF effects), the 1:1 outreach use case
 (X DMs, cold outreach, booking links), custom domains early.
 
-The full concept, competitor teardown and open questions live in `docs/link-app.md` (added in PR
-#4; until that merges, ask Ahmed rather than guessing at product decisions).
+The full concept, competitor teardown, pricing and decisions log live in
+[`docs/link-app.md`](./docs/link-app.md). Read it before making a product call; if it doesn't
+answer the question, ask Ahmed rather than guessing.
 
 ## The rules that define the product
 

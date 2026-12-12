@@ -30,4 +30,4 @@ migrations/*     D1 migrations
 ```
 
 Product context, the redirect rule, the X card rules and the working agreements are in
-[CLAUDE.md](./CLAUDE.md). Read it before changing anything.
+[CLAUDE.md](./CLAUDE.md). The full product doc and decisions log are in [docs/link-app.md](./docs/link-app.md). Read both before changing anything.
