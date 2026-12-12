@@ -40,4 +40,14 @@ describe('worker', () => {
     await expect(res.json()).resolves.toEqual({ error: 'not_found' });
     expect(fetchAssets).not.toHaveBeenCalled();
   });
+
+  it.each(['/app', '/app/', '/app/links/abc'])('serves the SPA shell at %s', async (path) => {
+    const fetchAssets = vi.fn(async () => new Response('spa-shell', { status: 200 }));
+    const envWithAssets = { APP_ENV: 'test', ASSETS: { fetch: fetchAssets } } as unknown as Env;
+
+    const res = await app.request(path, {}, envWithAssets);
+
+    expect(fetchAssets).toHaveBeenCalledOnce();
+    await expect(res.text()).resolves.toBe('spa-shell');
+  });
 });

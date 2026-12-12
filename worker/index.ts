@@ -8,12 +8,13 @@ import { links } from './routes/links';
 import { auth } from './routes/auth';
 import { admin } from './routes/admin';
 import { report } from './routes/report';
+import { appShell } from './routes/app-shell';
 import { loadUser } from './lib/session';
 import { recheckActiveLinks } from './lib/safety';
 
 /**
  * The single Worker in front of everything. `/api/*` is the Hono API, `/c/*`
- * serves cover images, and `/:slug` is the redirect engine. Everything else
+ * serves cover images, and `/:slug` is the redirect engine, and `/app/*` is the SPA. Everything else
  * falls through to Static Assets (the SPA, real static files).
  */
 export const app = new Hono<AppBindings>()
@@ -23,6 +24,7 @@ export const app = new Hono<AppBindings>()
   .route('/api', links)
   .route('/api', admin)
   .route('/', report)
+  .route('/', appShell)
   .route('/', cover)
   .route('/', redirect);
 
