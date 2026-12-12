@@ -52,6 +52,37 @@ function createInitialFields(destinationLabel?: string, brand?: BrandDefaults): 
   ) as FieldsState;
 }
 
+/** What the editor saves alongside a cover so it can be reopened later (LNK-10). */
+export interface SavedDesign {
+  templateId: string;
+  fields: Record<string, unknown>;
+}
+
+function isTemplateId(id: string): id is TemplateId {
+  return (TEMPLATE_IDS as readonly string[]).includes(id);
+}
+
+/**
+ * Restores a saved design over fresh defaults. Saved fields win; anything a
+ * template gained since the design was saved falls back to its default, and
+ * an unknown template (or no design) starts from scratch.
+ */
+function createInitialState(
+  destinationLabel: string | undefined,
+  brand: BrandDefaults | undefined,
+  initialDesign: SavedDesign | null | undefined,
+): { templateId: TemplateId; fields: FieldsState } {
+  const fields = createInitialFields(destinationLabel, brand);
+  if (!initialDesign || !isTemplateId(initialDesign.templateId)) {
+    return { templateId: 'intro', fields };
+  }
+  const id = initialDesign.templateId;
+  return {
+    templateId: id,
+    fields: { ...fields, [id]: { ...fields[id], ...initialDesign.fields } },
+  };
+}
+
 function renderArtboardContent(templateId: TemplateId, fields: FieldsState): ReactNode {
   switch (templateId) {
     case 'intro':
@@ -126,12 +157,17 @@ export interface EditorProps {
   domain?: string;
   /**
    * Receives the exported cover instead of downloading it — the create flow
-   * uploads it. Throwing shows the message under the button.
+   * uploads it, along with the design that made it, so the cover can be
+   * edited later. Throwing shows the message under the button.
    */
-  onSubmit?: (cover: Blob) => Promise<void>;
+  onSubmit?: (cover: Blob, design: SavedDesign) => Promise<void>;
   submitLabel?: string;
+  /** The button label while `onSubmit` runs. */
+  busyLabel?: string;
   /** Brand kit defaults for every template (LNK-8). */
   brand?: BrandDefaults;
+  /** Reopens a saved cover (LNK-10): its template and fields replace the defaults. */
+  initialDesign?: SavedDesign | null;
 }
 
 export function Editor({
@@ -139,12 +175,13 @@ export function Editor({
   domain = DEFAULT_DOMAIN,
   onSubmit,
   submitLabel = 'Export PNG',
+  busyLabel = 'Creating…',
   brand,
+  initialDesign,
 }: EditorProps = {}) {
-  const [templateId, setTemplateId] = useState<TemplateId>('intro');
-  const [fields, setFields] = useState<FieldsState>(() =>
-    createInitialFields(destinationLabel, brand),
-  );
+  const [initial] = useState(() => createInitialState(destinationLabel, brand, initialDesign));
+  const [templateId, setTemplateId] = useState<TemplateId>(initial.templateId);
+  const [fields, setFields] = useState<FieldsState>(initial.fields);
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
@@ -155,8 +192,10 @@ export function Editor({
     setExportError(null);
     try {
       const blob = await exportCover({ render: renderArtboardToBlob(artboardRef.current) });
-      if (onSubmit) await onSubmit(blob);
-      else downloadBlob(blob, `${templateId}-cover.png`);
+      if (onSubmit) {
+        const fieldsForTemplate = fields[templateId] as unknown as Record<string, unknown>;
+        await onSubmit(blob, { templateId, fields: fieldsForTemplate });
+      } else downloadBlob(blob, `${templateId}-cover.png`);
     } catch (error) {
       setExportError(error instanceof Error ? error.message : 'Export failed.');
     } finally {
@@ -189,7 +228,7 @@ export function Editor({
             {renderArtboardContent(templateId, fields)}
           </Artboard>
           <button type="button" className="primary" onClick={handleExport} disabled={isExporting}>
-            {isExporting && onSubmit ? 'Creating…' : submitLabel}
+            {isExporting && onSubmit ? busyLabel : submitLabel}
           </button>
           {exportError && (
             <p role="alert" className="error">

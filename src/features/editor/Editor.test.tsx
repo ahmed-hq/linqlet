@@ -86,4 +86,34 @@ describe('Editor with a brand kit', () => {
     expect(screen.queryAllByTestId('cover-logo')).toHaveLength(0);
     expect(brand.logoUrl).toBe('/api/brand-kit/image/logo?v=1');
   });
+
+  it('reopens a saved design: its template and fields, defaults for anything missing', async () => {
+    vi.mocked(exportCoverModule.exportCover).mockResolvedValue(
+      new Blob(['png'], { type: 'image/png' }),
+    );
+    const onSubmit = vi.fn().mockResolvedValue(undefined);
+    render(
+      <Editor
+        initialDesign={{ templateId: 'book-a-call', fields: { name: 'Ahmed', context: 'Audit' } }}
+        onSubmit={onSubmit}
+        submitLabel="Save changes"
+      />,
+    );
+
+    expect(screen.getByRole('radio', { name: 'Book a call' })).toBeChecked();
+    expect(screen.getByLabelText('Name')).toHaveValue('Ahmed');
+    expect(screen.getByLabelText('Context')).toHaveValue('Audit');
+    expect(screen.getByLabelText('Duration')).toHaveValue('30 min');
+
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }));
+    await vi.waitFor(() => expect(onSubmit).toHaveBeenCalled());
+    const [, design] = onSubmit.mock.calls[0]!;
+    expect(design.templateId).toBe('book-a-call');
+    expect(design.fields).toMatchObject({ name: 'Ahmed', context: 'Audit', duration: '30 min' });
+  });
+
+  it('starts from defaults when the saved template no longer exists', () => {
+    render(<Editor initialDesign={{ templateId: 'retired', fields: { name: 'x' } }} />);
+    expect(screen.getByRole('radio', { name: 'Intro' })).toBeChecked();
+  });
 });

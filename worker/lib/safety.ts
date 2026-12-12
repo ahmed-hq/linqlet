@@ -169,6 +169,20 @@ export function logDisableStatement(
 }
 
 /**
+ * Who disabled this link most recently, or null if it never was. The owner
+ * may only undo their own disable: never one by an admin, Web Risk, or an
+ * account deletion.
+ */
+export async function lastDisableSource(env: Env, linkId: string): Promise<DisableSource | null> {
+  const row = await env.DB.prepare(
+    'SELECT source FROM disable_log WHERE link_id = ? ORDER BY created_at DESC, rowid DESC LIMIT 1',
+  )
+    .bind(linkId)
+    .first<{ source: DisableSource }>();
+  return row?.source ?? null;
+}
+
+/**
  * Disables a whole account: soft-deletes the user (they can't sign back in,
  * see the session hook in `auth.ts`), drops their sessions, disables every
  * active link, and logs it. Used by "Delete account" and by admins.

@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { SignIn } from '@/features/auth/SignIn';
 import { BrandKitForm } from '@/features/brand-kit/BrandKitForm';
 import { CreateFlow } from '@/features/create/CreateFlow';
+import { Dashboard } from '@/features/dashboard/Dashboard';
 import { Reports } from '@/features/admin/Reports';
 import {
   deleteAccount,
@@ -16,7 +17,7 @@ import {
 /** Set when the user skips first-run brand kit setup, so it doesn't nag every visit. */
 const SKIPPED_KEY = 'linqlet.brandKitSkipped';
 
-type View = 'create' | 'brand-kit' | 'reports';
+type View = 'links' | 'create' | 'brand-kit' | 'reports';
 
 function wasSkipped(): boolean {
   try {
@@ -38,7 +39,7 @@ export function App() {
   const [me, setMe] = useState<Me | null>(null);
   const [loadError, setLoadError] = useState(false);
   const [brandKit, setBrandKit] = useState<BrandKitResponse | null>(null);
-  const [view, setView] = useState<View>('create');
+  const [view, setView] = useState<View>('links');
 
   const refresh = useCallback(() => {
     getMe()
@@ -83,7 +84,7 @@ export function App() {
   async function handleSignOut() {
     await signOut().catch(() => {});
     setBrandKit(null);
-    setView('create');
+    setView('links');
     refresh();
   }
 
@@ -95,12 +96,12 @@ export function App() {
 
   function handleSaved(kit: BrandKit) {
     setBrandKit((current) => ({ kit, profile: current?.profile ?? { name: '', image: null } }));
-    setView('create');
+    setView('links');
   }
 
   function handleDismiss() {
     if (!brandKit?.kit) markSkipped();
-    setView('create');
+    setView('links');
   }
 
   const kit = brandKit?.kit;
@@ -118,9 +119,27 @@ export function App() {
   return (
     <div className="app">
       <header className="topbar">
-        <button type="button" className="link brand" onClick={() => setView('create')}>
-          <strong>Linqlet</strong>
-        </button>
+        <nav className="nav">
+          <button type="button" className="link brand" onClick={() => setView('links')}>
+            <strong>Linqlet</strong>
+          </button>
+          <button
+            type="button"
+            className="link"
+            aria-current={view === 'links' ? 'page' : undefined}
+            onClick={() => setView('links')}
+          >
+            Links
+          </button>
+          <button
+            type="button"
+            className="link"
+            aria-current={view === 'create' ? 'page' : undefined}
+            onClick={() => setView('create')}
+          >
+            New link
+          </button>
+        </nav>
         <details className="account">
           <summary>{me.user.email}</summary>
           <div className="menu">
@@ -151,9 +170,11 @@ export function App() {
           />
         ) : view === 'reports' && me.isAdmin ? (
           <Reports />
-        ) : brandKit ? (
+        ) : view === 'create' && brandKit ? (
           // Keyed so a newly saved kit restarts the flow with the new defaults.
           <CreateFlow key={kit?.updatedAt ?? 'no-kit'} brand={brand} />
+        ) : brandKit ? (
+          <Dashboard brand={brand} onCreate={() => setView('create')} />
         ) : null}
       </main>
     </div>

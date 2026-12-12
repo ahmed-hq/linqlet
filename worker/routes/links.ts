@@ -6,6 +6,7 @@ import {
   createLink,
   updateLink,
   disableLink,
+  enableLink,
   getLinkById,
   listLinksForUser,
   SlugTakenError,
@@ -14,13 +15,22 @@ import {
   type Link,
 } from '../lib/db';
 import { isAllowedDestination } from '../lib/allowlist';
-import { isOwnCoverKey, putCover } from '../lib/covers';
-import { checkUrl, hitRateLimit, rateLimitedBody, type RateLimitName } from '../lib/safety';
+import { getLinkStats, listTotalsForUser, NO_TOTALS } from '../lib/analytics';
+import { getDesign, isOwnCoverKey, putCover, putDesign } from '../lib/covers';
+import {
+  checkUrl,
+  hitRateLimit,
+  lastDisableSource,
+  rateLimitedBody,
+  type RateLimitName,
+} from '../lib/safety';
 
 export const links = new Hono<AppBindings>();
 
 const ALLOWED_COVER_TYPES = ['image/png', 'image/jpeg', 'image/webp'];
 const MAX_COVER_BYTES = 5 * 1024 * 1024;
+/** A design holds up to a few cropped images as data URLs; 8 MB leaves room. */
+const MAX_DESIGN_BYTES = 8 * 1024 * 1024;
 
 // Scoped to this router's own routes (`/links`, `/links/*`), not a bare
 // `'*'`: once mounted at `/api`, a `'*'` middleware here would match every
@@ -33,6 +43,7 @@ const requireUserId = async (c: Context<AppBindings>, next: () => Promise<void>)
 links.use('/links', requireUserId);
 links.use('/links/*', requireUserId);
 links.use('/covers', requireUserId);
+links.use('/covers/*', requireUserId);
 links.use('/unfurl', requireUserId);
 
 const createLinkSchema = z.object({
@@ -114,7 +125,21 @@ links.post('/links', async (c) => {
 });
 
 links.get('/links', async (c) => {
-  return c.json({ links: await listLinksForUser(c.env, c.get('userId')!) });
+  const userId = c.get('userId')!;
+  const [list, totals] = await Promise.all([
+    listLinksForUser(c.env, userId),
+    listTotalsForUser(c.env, userId),
+  ]);
+  // Totals ride along so the dashboard needs one request, not one per row.
+  return c.json({
+    links: list.map((link) => ({ ...link, ...(totals.get(link.id) ?? NO_TOTALS) })),
+  });
+});
+
+links.get('/links/:id/stats', async (c) => {
+  const link = await requireOwnedLink(c, c.req.param('id'));
+  if (!link) return c.json({ error: 'not_found' }, 404);
+  return c.json(await getLinkStats(c.env, link.id), 200);
 });
 
 links.get('/links/:id', async (c) => {
@@ -163,6 +188,28 @@ links.delete('/links/:id', async (c) => {
   return c.json({ ok: true }, 200);
 });
 
+// Undo for the dashboard's "disable" (LNK-10). Only reverses a disable the
+// owner made themselves; a link disabled by an admin, Web Risk or an
+// account deletion answers 403 `disabled_by_linqlet` and stays off.
+links.post('/links/:id/enable', async (c) => {
+  const link = await requireOwnedLink(c, c.req.param('id'));
+  if (!link) return c.json({ error: 'not_found' }, 404);
+  if (link.status === 'active') return c.json(serializeLink(link), 200);
+
+  if ((await lastDisableSource(c.env, link.id)) !== 'owner') {
+    return c.json({ error: 'disabled_by_linqlet' }, 403);
+  }
+  // The allow-list or Web Risk may have changed since the link was made.
+  if (!isAllowedDestination(link.destinationUrl)) {
+    return c.json({ error: 'destination_not_allowed' }, 400);
+  }
+  const unsafe = await unsafeDestination(c, link.destinationUrl);
+  if (unsafe) return unsafe;
+
+  const enabled = await enableLink(c.env, link.id);
+  return c.json(serializeLink(enabled!), 200);
+});
+
 links.post('/covers', async (c) => {
   const limited = await rateLimited(c, 'upload');
   if (limited) return limited;
@@ -178,6 +225,48 @@ links.post('/covers', async (c) => {
   const coverKey = `covers/${c.get('userId')}/${crypto.randomUUID()}`;
   await putCover(c.env, coverKey, body, contentType);
   return c.json({ coverKey }, 201);
+});
+
+// The editable design behind a cover (LNK-10). Addressed by the cover's
+// uuid; the user id half of the key always comes from the session, so a
+// caller can only ever read or write designs for their own covers.
+const coverIdSchema = z.string().regex(/^[0-9a-f-]{36}$/);
+const designSchema = z.object({
+  templateId: z.string().min(1).max(50),
+  fields: z.record(z.string(), z.unknown()),
+});
+
+function ownCoverKey(c: Context<AppBindings>): string | null {
+  const id = coverIdSchema.safeParse(c.req.param('id'));
+  return id.success ? `covers/${c.get('userId')}/${id.data}` : null;
+}
+
+links.put('/covers/:id/design', async (c) => {
+  const coverKey = ownCoverKey(c);
+  if (!coverKey) return c.json({ error: 'not_found' }, 404);
+
+  const text = await c.req.text();
+  if (text.length > MAX_DESIGN_BYTES) return c.json({ error: 'payload_too_large' }, 413);
+  let json: unknown;
+  try {
+    json = JSON.parse(text);
+  } catch {
+    return c.json({ error: 'invalid_input' }, 400);
+  }
+  const parsed = designSchema.safeParse(json);
+  if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
+
+  await putDesign(c.env, coverKey, JSON.stringify(parsed.data));
+  return c.json({ ok: true }, 200);
+});
+
+links.get('/covers/:id/design', async (c) => {
+  const coverKey = ownCoverKey(c);
+  if (!coverKey) return c.json({ error: 'not_found' }, 404);
+  const design = await getDesign(c.env, coverKey);
+  // Covers made before LNK-10 have no saved design.
+  if (!design) return c.json({ error: 'not_found' }, 404);
+  return c.body(design, 200, { 'content-type': 'application/json' });
 });
 
 const NAMED_ENTITIES: Record<string, string> = {

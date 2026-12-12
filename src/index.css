@@ -410,3 +410,271 @@ button.brand {
   color: inherit;
   text-decoration: none;
 }
+
+/* LNK-10 dashboard */
+.nav {
+  display: flex;
+  align-items: center;
+  gap: 18px;
+}
+
+.nav button.link {
+  text-decoration: none;
+  color: var(--muted);
+}
+
+.nav button.link[aria-current='page'],
+.nav button.brand {
+  color: var(--text);
+}
+
+.dashboard,
+.edit-link {
+  display: grid;
+  gap: 16px;
+}
+
+.dashboard-head,
+.edit-link-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+
+.dashboard h2,
+.edit-link h2 {
+  margin: 0;
+  font-size: 1.25rem;
+}
+
+.edit-link-head p {
+  margin: 4px 0 0;
+}
+
+.dashboard.empty {
+  max-width: 440px;
+  margin: 10vh auto;
+  text-align: center;
+  justify-items: center;
+}
+
+.dashboard.empty p {
+  margin: 0;
+}
+
+.notice {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 12px;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+}
+
+.notice p {
+  margin: 0;
+}
+
+.link-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  background: var(--surface);
+}
+
+.link-row {
+  display: grid;
+  grid-template-columns: 120px minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 16px;
+}
+
+.link-row + .link-row {
+  border-top: 1px solid var(--border);
+}
+
+.link-thumb {
+  width: 120px;
+  height: 63px;
+  border-radius: 6px;
+  object-fit: cover;
+  border: 1px solid var(--border);
+  display: block;
+}
+
+.link-thumb.placeholder {
+  background: var(--bg);
+}
+
+.link-info {
+  min-width: 0;
+}
+
+.link-info p {
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.link-title {
+  font-weight: 600;
+}
+
+.link-short {
+  color: var(--text);
+}
+
+.link-row.is-disabled .link-info {
+  opacity: 0.6;
+}
+
+.link-actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+}
+
+.link-actions button,
+.link-actions .button-link {
+  padding: 6px 12px;
+  font-size: 0.875rem;
+}
+
+.button-link {
+  display: inline-flex;
+  align-items: center;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: none;
+}
+
+.toast-region {
+  position: fixed;
+  left: 50%;
+  bottom: 24px;
+  transform: translateX(-50%);
+  z-index: 20;
+  width: max-content;
+  max-width: calc(100vw - 32px);
+}
+
+.toast {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+
+.toast button.link {
+  color: inherit;
+  padding: 0;
+}
+
+@media (max-width: 720px) {
+  .link-row {
+    grid-template-columns: 96px minmax(0, 1fr);
+  }
+  .link-thumb {
+    width: 96px;
+    height: 50px;
+  }
+  .link-actions {
+    grid-column: 1 / -1;
+    justify-content: flex-start;
+  }
+}
+
+/* LNK-11 stats */
+.stats {
+  display: grid;
+  gap: 16px;
+}
+
+.stats h2,
+.stats h3 {
+  margin: 0;
+}
+
+.stats h3 {
+  font-size: 0.95rem;
+  margin-bottom: 12px;
+}
+
+.stats p {
+  margin: 0;
+}
+
+.stat-tiles {
+  display: flex;
+  gap: 12px;
+}
+
+.stat-tile {
+  display: grid;
+  gap: 2px;
+  min-width: 120px;
+  padding: 14px 18px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+}
+
+.stat-tile strong {
+  font-size: 1.75rem;
+  line-height: 1.1;
+}
+
+.bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 3px;
+  height: 96px;
+}
+
+.bar {
+  flex: 1;
+  background: var(--accent);
+  border-radius: 2px 2px 0 0;
+  min-height: 2px;
+}
+
+.stat-lists {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(240px, 1fr));
+  gap: 16px;
+}
+
+.breakdown {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+
+.breakdown li {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+button.link.stats-link {
+  padding: 0;
+  font-size: inherit;
+  font-weight: 500;
+  color: var(--text);
+}

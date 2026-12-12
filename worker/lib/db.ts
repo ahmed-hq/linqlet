@@ -249,3 +249,14 @@ export async function disableLink(
   ]);
   return { ...current, status: 'disabled', updatedAt };
 }
+
+/** Re-activates a disabled link. Callers decide whether that's allowed (see `lastDisableSource`). */
+export async function enableLink(env: Env, id: string): Promise<Link | null> {
+  const current = await getLinkById(env, id);
+  if (!current) return null;
+  const updatedAt = new Date().toISOString();
+  await env.DB.prepare(`UPDATE links SET status = 'active', updated_at = ? WHERE id = ?`)
+    .bind(updatedAt, id)
+    .run();
+  return { ...current, status: 'active', updatedAt };
+}
