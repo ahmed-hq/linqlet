@@ -159,6 +159,34 @@ links.post('/covers', async (c) => {
   return c.json({ coverKey }, 201);
 });
 
+const NAMED_ENTITIES: Record<string, string> = {
+  amp: '&',
+  lt: '<',
+  gt: '>',
+  quot: '"',
+  apos: "'",
+  nbsp: '\u00a0',
+};
+
+/**
+ * HTMLRewriter hands back attribute values and text exactly as written in the
+ * source, entities and all (`Tom &amp; Jerry`). Decode the common named ones
+ * and every numeric one; leave anything unknown as written.
+ */
+function decodeEntities(value: string | null): string | null {
+  if (value === null) return null;
+  return value.replace(/&(#x[0-9a-f]+|#[0-9]+|[a-z]+);/gi, (match, entity: string) => {
+    if (entity[0] === '#') {
+      const code =
+        entity[1] === 'x' || entity[1] === 'X'
+          ? parseInt(entity.slice(2), 16)
+          : parseInt(entity.slice(1), 10);
+      return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    }
+    return NAMED_ENTITIES[entity.toLowerCase()] ?? match;
+  });
+}
+
 /** og:image is often relative; resolve it against the page and keep only https. */
 function absoluteHttpsUrl(value: string | null, base: string): string | null {
   if (!value) return null;
@@ -241,8 +269,8 @@ links.get('/unfurl', async (c) => {
   return c.json({
     // Casts: TS narrows these to `null` because it can't see the HTMLRewriter
     // callbacks above assigning them.
-    title: ((ogTitle as string | null) ?? (title as string | null))?.trim() || null,
-    description: (description as string | null)?.trim() || null,
-    image: absoluteHttpsUrl(image as string | null, response.url || target.href),
+    title: decodeEntities((ogTitle as string | null) ?? (title as string | null))?.trim() || null,
+    description: decodeEntities(description as string | null)?.trim() || null,
+    image: absoluteHttpsUrl(decodeEntities(image as string | null), response.url || target.href),
   });
 });

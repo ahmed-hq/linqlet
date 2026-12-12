@@ -487,6 +487,23 @@ describe('GET /api/unfurl', () => {
     });
   });
 
+  it('decodes HTML entities in the title, description and image URL', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        '<title>Tom &amp; Jerry</title>' +
+          '<meta name="description" content="It&#39;s &quot;fine&quot; &lt;3 &#x2014; ok">' +
+          '<meta property="og:image" content="https://cal.com/og?a=1&amp;b=2">',
+        { status: 200, headers: { 'content-type': 'text/html' } },
+      ),
+    );
+    const res = await appAs('user_1').request('/api/unfurl?url=https://cal.com/ahmed', {}, env);
+    await expect(res.json()).resolves.toEqual({
+      title: 'Tom & Jerry',
+      description: 'It\'s "fine" <3 \u2014 ok',
+      image: 'https://cal.com/og?a=1&b=2',
+    });
+  });
+
   it('502s with unfurl_failed when the body stream rejects mid-read (e.g. the abort timeout firing after fetch resolved)', async () => {
     const body = new ReadableStream({
       start(controller) {
