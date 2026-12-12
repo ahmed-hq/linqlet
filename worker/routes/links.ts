@@ -39,6 +39,7 @@ const createLinkSchema = z.object({
   slug: z.string().min(1).max(50).optional(),
   title: z.string().max(200).optional(),
   description: z.string().max(1000).optional(),
+  coverKey: z.string().optional(),
 });
 
 // `.omit({ slug: true })`: PATCH never touches the slug (see the note by
@@ -46,11 +47,7 @@ const createLinkSchema = z.object({
 // erroring. `.strict()` turns that silent no-op into a 400 — any unexpected
 // field, `slug` included, fails `safeParse` and hits the existing
 // `invalid_input` branch below.
-const updateLinkSchema = createLinkSchema
-  .omit({ slug: true })
-  .extend({ coverKey: z.string().optional() })
-  .partial()
-  .strict();
+const updateLinkSchema = createLinkSchema.omit({ slug: true }).partial().strict();
 
 /** The camelCase `Link` shape already matches the API's response shape. */
 function serializeLink(link: Link) {
@@ -62,13 +59,22 @@ function serializeLink(link: Link) {
  * "missing" and "not yours" into the same 404 — never leaks another user's
  * link via a 403. Callers check `if (!link) return`.
  */
-async function requireOwnedLink(
-  c: Context<AppBindings>,
-  id: string,
-): Promise<Link | null> {
+async function requireOwnedLink(c: Context<AppBindings>, id: string): Promise<Link | null> {
   const link = await getLinkById(c.env, id);
   if (!link || link.userId !== c.get('userId')) return null;
   return link;
+}
+
+/**
+ * Only keys this user's own `POST /covers` could have produced. Without this
+ * a caller could point their link's cover at any KV key — another user's
+ * cover, or anything else — which `/c/:slug/*` then serves publicly.
+ */
+function ownsCoverKey(c: Context<AppBindings>, coverKey: string): boolean {
+  return (
+    /^covers\/[^/]+\/[0-9a-f-]{36}$/.test(coverKey) &&
+    coverKey.startsWith(`covers/${c.get('userId')}/`)
+  );
 }
 
 links.post('/links', async (c) => {
@@ -78,6 +84,9 @@ links.post('/links', async (c) => {
 
   if (!isAllowedDestination(data.destinationUrl)) {
     return c.json({ error: 'destination_not_allowed' }, 400);
+  }
+  if (data.coverKey !== undefined && !ownsCoverKey(c, data.coverKey)) {
+    return c.json({ error: 'invalid_cover_key' }, 400);
   }
 
   try {
@@ -117,7 +126,7 @@ links.patch('/links/:id', async (c) => {
   // another user's `covers/<otherUser>/<uuid>`, or anything else — which
   // then gets served publicly via `/c/:slug/*`. Only keys this user's own
   // `POST /covers` could have produced are allowed.
-  if (data.coverKey !== undefined && !data.coverKey.startsWith(`covers/${c.get('userId')}/`)) {
+  if (data.coverKey !== undefined && !ownsCoverKey(c, data.coverKey)) {
     return c.json({ error: 'invalid_cover_key' }, 400);
   }
 
@@ -150,36 +159,15 @@ links.post('/covers', async (c) => {
   return c.json({ coverKey }, 201);
 });
 
-const PRIVATE_HOSTNAMES = new Set(['localhost', '0.0.0.0', '::1']);
-
-/**
- * SSRF guard for `/unfurl`, which fetches a caller-supplied URL server-side.
- * Scoped to the one risk (an internal/loopback fetch target) — no
- * DNS-rebinding defense and no redirect-target re-validation; those are a
- * separate ticket's job.
- */
-function isPrivateHost(hostname: string): boolean {
-  // `new URL(...).hostname` keeps the brackets around an IPv6 literal
-  // (`[::1]`, `[fe80::1]`) — strip them so the checks below, which are
-  // written for the unbracketed form, actually have a chance to match.
-  const isIpv6Literal = /^\[.*\]$/.test(hostname);
-  const h = hostname.replace(/^\[|\]$/g, '');
-  if (PRIVATE_HOSTNAMES.has(h)) return true;
-  const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
-  if (ipv4) {
-    const a = Number(ipv4[1]);
-    const b = Number(ipv4[2]);
-    if (a === 127 || a === 10 || a === 0) return true;
-    if (a === 172 && b >= 16 && b <= 31) return true;
-    if (a === 192 && b === 168) return true;
-    if (a === 169 && b === 254) return true;
+/** og:image is often relative; resolve it against the page and keep only https. */
+function absoluteHttpsUrl(value: string | null, base: string): string | null {
+  if (!value) return null;
+  try {
+    const url = new URL(value, base);
+    return url.protocol === 'https:' ? url.href : null;
+  } catch {
+    return null;
   }
-  // Only meaningful for an actual IPv6 literal (bracketed in the URL) — an
-  // ordinary domain name that happens to start with these letters (e.g.
-  // `fdic.gov`, `fcbarcelona.com`) is not a link-local/unique-local address
-  // and must not be flagged by this check.
-  if (isIpv6Literal && /^(fc|fd|fe80)/i.test(h)) return true; // IPv6 unique-local / link-local
-  return false;
 }
 
 const unfurlQuerySchema = z.object({ url: z.string().url() });
@@ -190,10 +178,15 @@ links.get('/unfurl', async (c) => {
   const parsed = unfurlQuerySchema.safeParse({ url: c.req.query('url') });
   if (!parsed.success) return c.json({ error: 'invalid_input' }, 400);
 
-  const target = new URL(parsed.data.url);
-  if ((target.protocol !== 'http:' && target.protocol !== 'https:') || isPrivateHost(target.hostname)) {
-    return c.json({ error: 'host_not_allowed' }, 400);
+  // Unfurl only what could become a link anyway. This is also the SSRF
+  // guard: allow-listed destinations are https-only public SaaS hosts, so
+  // no loopback/private-IP target can get through. (Redirects are followed;
+  // a SaaS host redirecting to an internal address is out of scope.)
+  if (!isAllowedDestination(parsed.data.url)) {
+    return c.json({ error: 'destination_not_allowed' }, 400);
   }
+
+  const target = new URL(parsed.data.url);
 
   let response: Response;
   try {
@@ -208,7 +201,11 @@ links.get('/unfurl', async (c) => {
   let image: string | null = null;
 
   const rewritten = new HTMLRewriter()
-    .on('title', { text: (t) => { title = (title ?? '') + t.text; } })
+    .on('title', {
+      text: (t) => {
+        title = (title ?? '') + t.text;
+      },
+    })
     .on('meta', {
       element: (el) => {
         const property = el.getAttribute('property') ?? el.getAttribute('name');
@@ -241,5 +238,11 @@ links.get('/unfurl', async (c) => {
     }
   }
 
-  return c.json({ title: ogTitle ?? title, description, image });
+  return c.json({
+    // Casts: TS narrows these to `null` because it can't see the HTMLRewriter
+    // callbacks above assigning them.
+    title: ((ogTitle as string | null) ?? (title as string | null))?.trim() || null,
+    description: (description as string | null)?.trim() || null,
+    image: absoluteHttpsUrl(image as string | null, response.url || target.href),
+  });
 });

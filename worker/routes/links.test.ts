@@ -29,11 +29,15 @@ describe('links API auth', () => {
 
 describe('POST /api/links', () => {
   it('creates a link for an allow-listed destination', async () => {
-    const res = await appAs('user_1').request('/api/links', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/demo' }),
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/demo' }),
+      },
+      env,
+    );
     expect(res.status).toBe(201);
     const body = await res.json<Link>();
     expect(body.destinationUrl).toBe('https://cal.com/demo');
@@ -41,60 +45,108 @@ describe('POST /api/links', () => {
   });
 
   it('rejects a destination not on the allow-list', async () => {
-    const res = await appAs('user_1').request('/api/links', {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://evil.example.com' }),
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://evil.example.com' }),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'destination_not_allowed' });
   });
 
   it('409s a caller-chosen slug that is already taken', async () => {
     const app = appAs('user_1');
-    await app.request('/api/links', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/a', slug: 'dup-slug' }),
-    }, env);
-    const res = await app.request('/api/links', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/b', slug: 'dup-slug' }),
-    }, env);
+    await app.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a', slug: 'dup-slug' }),
+      },
+      env,
+    );
+    const res = await app.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/b', slug: 'dup-slug' }),
+      },
+      env,
+    );
     expect(res.status).toBe(409);
     await expect(res.json()).resolves.toEqual({ error: 'slug_taken' });
   });
 
   it('400s a reserved slug', async () => {
-    const res = await appAs('user_1').request('/api/links', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'https://cal.com/x', slug: 'api' }),
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/x', slug: 'api' }),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'slug_reserved' });
   });
 
   it('400s an invalid body', async () => {
-    const res = await appAs('user_1').request('/api/links', {
-      method: 'POST', headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ destinationUrl: 'not-a-url' }),
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'not-a-url' }),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
   });
 });
 
 describe('GET /api/links and /api/links/:id', () => {
-  it('lists only the caller\'s own links', async () => {
+  it("lists only the caller's own links", async () => {
     const owner = appAs('user_a');
-    await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
-    await appAs('user_b').request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/b' }) }, env);
+    await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
+    await appAs('user_b').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/b' }),
+      },
+      env,
+    );
     const res = await owner.request('/api/links', {}, env);
     const body = await res.json<{ links: Link[] }>();
     expect(body.links).toHaveLength(1);
     expect(body.links[0]?.destinationUrl).toBe('https://cal.com/a');
   });
 
-  it('404s GET /api/links/:id for another user\'s link', async () => {
-    const createRes = await appAs('user_a').request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+  it("404s GET /api/links/:id for another user's link", async () => {
+    const createRes = await appAs('user_a').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
     const res = await appAs('user_b').request(`/api/links/${id}`, {}, env);
     expect(res.status).toBe(404);
@@ -103,17 +155,49 @@ describe('GET /api/links and /api/links/:id', () => {
 
 describe('PATCH /api/links/:id', () => {
   it('404s for a non-owner', async () => {
-    const createRes = await appAs('user_a').request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await appAs('user_a').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
-    const res = await appAs('user_b').request(`/api/links/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'nope' }) }, env);
+    const res = await appAs('user_b').request(
+      `/api/links/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'nope' }),
+      },
+      env,
+    );
     expect(res.status).toBe(404);
   });
 
   it('updates title/description for the owner', async () => {
     const owner = appAs('user_a');
-    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
-    const res = await owner.request(`/api/links/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ title: 'New title' }) }, env);
+    const res = await owner.request(
+      `/api/links/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ title: 'New title' }),
+      },
+      env,
+    );
     expect(res.status).toBe(200);
     const body = await res.json<Link>();
     expect(body.title).toBe('New title');
@@ -121,45 +205,127 @@ describe('PATCH /api/links/:id', () => {
 
   it('400s a body containing slug (PATCH cannot change the slug)', async () => {
     const owner = appAs('user_a');
-    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
-    const res = await owner.request(`/api/links/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug: 'new-slug' }) }, env);
+    const res = await owner.request(
+      `/api/links/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ slug: 'new-slug' }),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'invalid_input' });
   });
 
   it('400s a coverKey not scoped to the caller', async () => {
     const owner = appAs('user_a');
-    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
-    const res = await owner.request(`/api/links/${id}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ coverKey: 'covers/user_b/some-uuid' }),
-    }, env);
+    const res = await owner.request(
+      `/api/links/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ coverKey: 'covers/user_b/123e4567-e89b-12d3-a456-426614174000' }),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'invalid_cover_key' });
   });
 
   it('accepts a coverKey scoped to the caller', async () => {
     const owner = appAs('user_a');
-    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
-    const res = await owner.request(`/api/links/${id}`, {
-      method: 'PATCH',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ coverKey: 'covers/user_a/some-uuid' }),
-    }, env);
+    const res = await owner.request(
+      `/api/links/${id}`,
+      {
+        method: 'PATCH',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ coverKey: 'covers/user_a/123e4567-e89b-12d3-a456-426614174000' }),
+      },
+      env,
+    );
     expect(res.status).toBe(200);
     const body = await res.json<Link>();
-    expect(body.coverKey).toBe('covers/user_a/some-uuid');
+    expect(body.coverKey).toBe('covers/user_a/123e4567-e89b-12d3-a456-426614174000');
+  });
+});
+
+describe('POST /api/links with a coverKey', () => {
+  it('stores a coverKey scoped to the caller', async () => {
+    const key = 'covers/user_c/123e4567-e89b-12d3-a456-426614174000';
+    const res = await appAs('user_c').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/c', coverKey: key }),
+      },
+      env,
+    );
+    expect(res.status).toBe(201);
+    expect((await res.json<Link>()).coverKey).toBe(key);
+  });
+
+  it("rejects another user's coverKey", async () => {
+    const res = await appAs('user_c').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          destinationUrl: 'https://cal.com/c',
+          coverKey: 'covers/user_d/123e4567-e89b-12d3-a456-426614174000',
+        }),
+      },
+      env,
+    );
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'invalid_cover_key' });
   });
 });
 
 describe('DELETE /api/links/:id', () => {
   it('soft-disables for the owner', async () => {
     const owner = appAs('user_a');
-    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await owner.request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
     const res = await owner.request(`/api/links/${id}`, { method: 'DELETE' }, env);
     expect(res.status).toBe(200);
@@ -169,7 +335,15 @@ describe('DELETE /api/links/:id', () => {
   });
 
   it('404s for a non-owner', async () => {
-    const createRes = await appAs('user_a').request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const createRes = await appAs('user_a').request(
+      '/api/links',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }),
+      },
+      env,
+    );
     const { id } = await createRes.json<Link>();
     const res = await appAs('user_b').request(`/api/links/${id}`, { method: 'DELETE' }, env);
     expect(res.status).toBe(404);
@@ -179,41 +353,59 @@ describe('DELETE /api/links/:id', () => {
 describe('POST /api/covers', () => {
   it('stores the bytes in KV and returns a covers/:userId/:uuid key', async () => {
     const bytes = new Uint8Array([1, 2, 3, 4]);
-    const res = await appAs('user_1').request('/api/covers', {
-      method: 'POST',
-      headers: { 'content-type': 'image/png' },
-      body: bytes,
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/covers',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: bytes,
+      },
+      env,
+    );
     expect(res.status).toBe(201);
     const { coverKey } = await res.json<{ coverKey: string }>();
     expect(coverKey).toMatch(/^covers\/user_1\/[0-9a-f-]{36}$/);
   });
 
   it('rejects an unsupported content type', async () => {
-    const res = await appAs('user_1').request('/api/covers', {
-      method: 'POST',
-      headers: { 'content-type': 'image/gif' },
-      body: new Uint8Array([1]),
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/covers',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'image/gif' },
+        body: new Uint8Array([1]),
+      },
+      env,
+    );
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'unsupported_media_type' });
   });
 
   it('rejects a body over 5 MB', async () => {
     const bytes = new Uint8Array(5 * 1024 * 1024 + 1);
-    const res = await appAs('user_1').request('/api/covers', {
-      method: 'POST',
-      headers: { 'content-type': 'image/png' },
-      body: bytes,
-    }, env);
+    const res = await appAs('user_1').request(
+      '/api/covers',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: bytes,
+      },
+      env,
+    );
     expect(res.status).toBe(413);
     await expect(res.json()).resolves.toEqual({ error: 'payload_too_large' });
   });
 
   it('401s when signed out', async () => {
-    const res = await appAs(undefined).request('/api/covers', {
-      method: 'POST', headers: { 'content-type': 'image/png' }, body: new Uint8Array([1]),
-    }, env);
+    const res = await appAs(undefined).request(
+      '/api/covers',
+      {
+        method: 'POST',
+        headers: { 'content-type': 'image/png' },
+        body: new Uint8Array([1]),
+      },
+      env,
+    );
     expect(res.status).toBe(401);
   });
 });
@@ -245,60 +437,54 @@ describe('GET /api/unfurl', () => {
   });
 
   it('extracts og:title/description/image, preferring them over <title>', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(SAMPLE_HTML, { status: 200, headers: { 'content-type': 'text/html' } }),
-    );
-    const res = await appAs('user_1').request('/api/unfurl?url=https://example.com/', {}, env);
+    const fetchSpy = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValue(
+        new Response(SAMPLE_HTML, { status: 200, headers: { 'content-type': 'text/html' } }),
+      );
+    const res = await appAs('user_1').request('/api/unfurl?url=https://cal.com/demo', {}, env);
     expect(res.status).toBe(200);
     await expect(res.json()).resolves.toEqual({
-      title: 'OG Title', description: 'OG description', image: 'https://example.com/cover.png',
+      title: 'OG Title',
+      description: 'OG description',
+      image: 'https://example.com/cover.png',
     });
     expect(fetchSpy).toHaveBeenCalledOnce();
   });
 
-  it('blocks a private-IP host without making a request', async () => {
+  it('rejects a destination not on the allow-list without making a request', async () => {
     const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const res = await appAs('user_1').request('/api/unfurl?url=http://127.0.0.1/', {}, env);
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
+    for (const url of [
+      'https://example.com/',
+      'http://127.0.0.1/',
+      'http://localhost:8080/',
+      'http://[::1]/',
+      'http://cal.com/x',
+    ]) {
+      const res = await appAs('user_1').request(
+        `/api/unfurl?url=${encodeURIComponent(url)}`,
+        {},
+        env,
+      );
+      expect(res.status).toBe(400);
+      await expect(res.json()).resolves.toEqual({ error: 'destination_not_allowed' });
+    }
     expect(fetchSpy).not.toHaveBeenCalled();
   });
 
-  it('blocks localhost', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const res = await appAs('user_1').request('/api/unfurl?url=http://localhost:8080/', {}, env);
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('blocks the IPv6 loopback address without making a request', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const res = await appAs('user_1').request('/api/unfurl?url=http://[::1]/', {}, env);
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('blocks an IPv6 link-local host without making a request', async () => {
-    const fetchSpy = vi.spyOn(globalThis, 'fetch');
-    const res = await appAs('user_1').request('/api/unfurl?url=http://[fe80::1]/', {}, env);
-    expect(res.status).toBe(400);
-    await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
-    expect(fetchSpy).not.toHaveBeenCalled();
-  });
-
-  it('does not block an ordinary domain that happens to start with fc/fd/fe80', async () => {
-    // `fdic.gov` starts with "fd", which is also the IPv6 unique-local
-    // prefix — the regex guards against flagging it only because it's
-    // bracketed in the URL as an actual IPv6 literal; a plain domain name
-    // should sail past this specific check (it may still fail elsewhere,
-    // e.g. DNS, but not here).
+  it('resolves a relative og:image against the page URL', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
-      new Response(SAMPLE_HTML, { status: 200, headers: { 'content-type': 'text/html' } }),
+      new Response('<meta property="og:image" content="/img/c.png"><title> Hi </title>', {
+        status: 200,
+        headers: { 'content-type': 'text/html' },
+      }),
     );
-    const res = await appAs('user_1').request('/api/unfurl?url=http://fdic.gov/', {}, env);
-    expect(res.status).toBe(200);
+    const res = await appAs('user_1').request('/api/unfurl?url=https://cal.com/ahmed', {}, env);
+    await expect(res.json()).resolves.toEqual({
+      title: 'Hi',
+      description: null,
+      image: 'https://cal.com/img/c.png',
+    });
   });
 
   it('502s with unfurl_failed when the body stream rejects mid-read (e.g. the abort timeout firing after fetch resolved)', async () => {
@@ -316,7 +502,7 @@ describe('GET /api/unfurl', () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(body, { status: 200, headers: { 'content-type': 'text/html' } }),
     );
-    const res = await appAs('user_1').request('/api/unfurl?url=https://example.com/', {}, env);
+    const res = await appAs('user_1').request('/api/unfurl?url=https://cal.com/demo', {}, env);
     expect(res.status).toBe(502);
     await expect(res.json()).resolves.toEqual({ error: 'unfurl_failed' });
   });
@@ -327,7 +513,7 @@ describe('GET /api/unfurl', () => {
   });
 
   it('401s when signed out', async () => {
-    const res = await appAs(undefined).request('/api/unfurl?url=https://example.com/', {}, env);
+    const res = await appAs(undefined).request('/api/unfurl?url=https://cal.com/demo', {}, env);
     expect(res.status).toBe(401);
   });
 });

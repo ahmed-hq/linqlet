@@ -11,8 +11,8 @@ paste into a DM stops looking like a raw URL and starts looking like it came fro
 **Wedge vs Prelinq:** taste + personal/brand covers (not GIF effects), the 1:1 outreach use case
 (X DMs, cold outreach, booking links), custom domains early.
 
-The full concept, competitor teardown and open questions live in `link-app.md` (outside this
-repo — ask Ahmed for it rather than guessing at product decisions).
+The full concept, competitor teardown and open questions live in `docs/link-app.md` (added in PR
+#4; until that merges, ask Ahmed rather than guessing at product decisions).
 
 ## The rules that define the product
 
@@ -41,8 +41,8 @@ card needs must be in the first HTML response, server-rendered by the Worker.
   (`og:title`, `og:description`, `og:image`, `og:url`, `og:type`) for every other platform.
 - `twitter:image` / `og:image` must be an **absolute `https://` URL**. No relative paths, no
   protocol-relative `//`, no `http://`.
-- Cover images are **1200×630** (1.91:1) and **under 5 MB**. Serve them as PNG or JPEG from R2
-  with a long-lived `Cache-Control` and a content-hashed key.
+- Cover images are **1200×630** (1.91:1) and **under 5 MB**. Serve them as PNG or JPEG from
+  Workers KV (R2 later) with a long-lived `Cache-Control` and a versioned URL.
 - No redirect, no `noindex`, and no auth wall on the crawler response — X will not follow a
   surprise into a card.
 - Changing a cover for a URL X has already seen needs a new image URL; X caches aggressively.
@@ -74,7 +74,8 @@ shortener or phishing. These fixes are core product, not extras:
 ## Stack (settled — do not re-litigate)
 
 Vite + React + TypeScript SPA, **one** Cloudflare Worker serving both the Static Assets SPA and
-the Hono API, D1 for data, R2 for cover images, Better Auth on D1, Motion (motion.dev) for
+the Hono API, D1 for data, Workers KV for cover images (R2 later — it needs a payment method on the
+Cloudflare account), Better Auth on D1, Motion (motion.dev) for
 interaction, `@neaticons/react` for icons.
 
 ## Folder ownership
@@ -103,7 +104,7 @@ Rules:
 
 | Command             | What it does                                                                                                      |
 | ------------------- | ----------------------------------------------------------------------------------------------------------------- |
-| `npm run dev`       | Vite dev server with the Worker running in real workerd, D1 and R2 bound locally. SPA and `/api/*` on one origin. |
+| `npm run dev`       | Vite dev server with the Worker running in real workerd, D1 and KV bound locally. SPA and `/api/*` on one origin. |
 | `npm run build`     | `typecheck` then the SPA + Worker production build into `dist/`.                                                  |
 | `npm run preview`   | Serve the production build locally.                                                                               |
 | `npm run typecheck` | `tsc --build` across all three TS projects.                                                                       |
@@ -120,6 +121,25 @@ D1 migrations:
 npx wrangler d1 migrations create linqlet-db <name>
 npx wrangler d1 migrations apply linqlet-db --local   # then --remote
 ```
+
+## Auth (LNK-5)
+
+Better Auth on D1, mounted at `/api/auth/*` (`worker/routes/auth.ts`, `worker/lib/auth.ts`).
+`loadUser` (`worker/lib/session.ts`) sets `userId` from the session cookie on every `/api/*`
+request; routes that need a user 401 without it. `GET /api/me` returns the user and which sign-in
+methods are configured. `DELETE /api/account` soft-deletes the user (`user.deletedAt`), drops their
+sessions and disables their links; a soft-deleted user can't sign back in.
+
+Secrets (`npx wrangler secret put NAME`; locally, put them in `.dev.vars`, see `.dev.vars.example`):
+
+| Name                                        | Required | What                                                                                                                   |
+| ------------------------------------------- | -------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `BETTER_AUTH_SECRET`                        | yes      | Signs sessions. `openssl rand -base64 32`.                                                                             |
+| `GOOGLE_CLIENT_ID` / `GOOGLE_CLIENT_SECRET` | no       | Google OAuth. Redirect URI: `https://<host>/api/auth/callback/google`. The Google button hides when unset.             |
+| `RESEND_API_KEY`                            | no       | Sends sign-in codes. Unset: the code is logged instead (`wrangler tail` / Workers logs).                               |
+| `EMAIL_FROM` (var)                          | no       | Sender, e.g. `Linqlet <login@yourdomain.com>`. Default `onboarding@resend.dev` only delivers to your own Resend email. |
+
+The auth tables are `migrations/0002_auth.sql`, generated from the options in `worker/lib/auth.ts`.
 
 ## How to work here
 
@@ -141,5 +161,5 @@ npx wrangler d1 migrations apply linqlet-db --local   # then --remote
   files and requires a new `cloudflare.config.ts`, which the `wrangler` CLI itself does not read
   yet — so v2 would mean two config files disagreeing about the same bindings. Revisit when
   wrangler reads `cloudflare.config.ts`.
-- `wrangler.jsonc` ships a placeholder `database_id`. Replace it with the real id from
-  `wrangler d1 create linqlet-db` before the first remote deploy (LNK-13).
+- The destination allow-list exists twice: `worker/lib/allowlist.ts` (the source of truth) and a
+  copy in `src/lib/destination.ts` for instant feedback in the create flow. Change both.
