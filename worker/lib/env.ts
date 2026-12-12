@@ -17,5 +17,9 @@ export interface Env {
   APP_ENV: string;
 }
 
-/** Hono generic, so routes get `c.env` typed. */
-export type AppBindings = { Bindings: Env };
+/**
+ * Hono generic, so routes get `c.env` typed. `userId` is set by LNK-5's
+ * `requireUser` middleware once it exists; until then, routes that need it
+ * 401 when it's unset.
+ */
+export type AppBindings = { Bindings: Env; Variables: { userId?: string } };

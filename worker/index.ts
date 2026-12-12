@@ -1,8 +1,10 @@
 import { Hono } from 'hono';
+import { HTTPException } from 'hono/http-exception';
 import type { AppBindings } from './lib/env';
 import { health } from './routes/health';
 import { cover } from './routes/cover';
 import { redirect } from './routes/redirect';
+import { links } from './routes/links';
 
 /**
  * The single Worker in front of everything. `/api/*` is the Hono API, `/c/*`
@@ -11,6 +13,7 @@ import { redirect } from './routes/redirect';
  */
 export const app = new Hono<AppBindings>()
   .route('/api', health)
+  .route('/api', links)
   .route('/', cover)
   .route('/', redirect);
 
@@ -19,6 +22,19 @@ app.notFound((c) =>
     ? c.json({ error: 'not_found' }, 404)
     : c.env.ASSETS.fetch(c.req.raw),
 );
+
+// Keeps CLAUDE.md's "the API returns JSON on every path, errors included"
+// rule true even when a route handler throws — without this, Hono's default
+// error handler falls back to `c.text('Internal Server Error', 500)`, a
+// plain-text body under `/api/*`.
+app.onError((err, c) => {
+  console.error(err);
+  const isApi = c.req.path.startsWith('/api/');
+  if (err instanceof HTTPException) {
+    return isApi ? c.json({ error: err.message || 'error' }, err.status) : err.getResponse();
+  }
+  return isApi ? c.json({ error: 'internal' }, 500) : c.text('Internal Server Error', 500);
+});
 
 export default {
   fetch: app.fetch,
