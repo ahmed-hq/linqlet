@@ -118,6 +118,42 @@ describe('PATCH /api/links/:id', () => {
     const body = await res.json<Link>();
     expect(body.title).toBe('New title');
   });
+
+  it('400s a body containing slug (PATCH cannot change the slug)', async () => {
+    const owner = appAs('user_a');
+    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const { id } = await createRes.json<Link>();
+    const res = await owner.request(`/api/links/${id}`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ slug: 'new-slug' }) }, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'invalid_input' });
+  });
+
+  it('400s a coverKey not scoped to the caller', async () => {
+    const owner = appAs('user_a');
+    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const { id } = await createRes.json<Link>();
+    const res = await owner.request(`/api/links/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ coverKey: 'covers/user_b/some-uuid' }),
+    }, env);
+    expect(res.status).toBe(400);
+    await expect(res.json()).resolves.toEqual({ error: 'invalid_cover_key' });
+  });
+
+  it('accepts a coverKey scoped to the caller', async () => {
+    const owner = appAs('user_a');
+    const createRes = await owner.request('/api/links', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ destinationUrl: 'https://cal.com/a' }) }, env);
+    const { id } = await createRes.json<Link>();
+    const res = await owner.request(`/api/links/${id}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ coverKey: 'covers/user_a/some-uuid' }),
+    }, env);
+    expect(res.status).toBe(200);
+    const body = await res.json<Link>();
+    expect(body.coverKey).toBe('covers/user_a/some-uuid');
+  });
 });
 
 describe('DELETE /api/links/:id', () => {
@@ -250,6 +286,39 @@ describe('GET /api/unfurl', () => {
     expect(res.status).toBe(400);
     await expect(res.json()).resolves.toEqual({ error: 'host_not_allowed' });
     expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not block an ordinary domain that happens to start with fc/fd/fe80', async () => {
+    // `fdic.gov` starts with "fd", which is also the IPv6 unique-local
+    // prefix — the regex guards against flagging it only because it's
+    // bracketed in the URL as an actual IPv6 literal; a plain domain name
+    // should sail past this specific check (it may still fail elsewhere,
+    // e.g. DNS, but not here).
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(SAMPLE_HTML, { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    const res = await appAs('user_1').request('/api/unfurl?url=http://fdic.gov/', {}, env);
+    expect(res.status).toBe(200);
+  });
+
+  it('502s with unfurl_failed when the body stream rejects mid-read (e.g. the abort timeout firing after fetch resolved)', async () => {
+    const body = new ReadableStream({
+      start(controller) {
+        controller.enqueue(new TextEncoder().encode('<html>'));
+      },
+      pull(controller) {
+        // Errors the stream synchronously, the same observable outcome as
+        // `AbortSignal.timeout` tearing down the response body mid-read,
+        // without leaving a rejected pull-algorithm promise dangling.
+        controller.error(new Error('aborted'));
+      },
+    });
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(body, { status: 200, headers: { 'content-type': 'text/html' } }),
+    );
+    const res = await appAs('user_1').request('/api/unfurl?url=https://example.com/', {}, env);
+    expect(res.status).toBe(502);
+    await expect(res.json()).resolves.toEqual({ error: 'unfurl_failed' });
   });
 
   it('400s a missing/invalid url param', async () => {

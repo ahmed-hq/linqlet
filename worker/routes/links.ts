@@ -41,9 +41,16 @@ const createLinkSchema = z.object({
   description: z.string().max(1000).optional(),
 });
 
-const updateLinkSchema = createLinkSchema.partial().extend({
-  coverKey: z.string().optional(),
-});
+// `.omit({ slug: true })`: PATCH never touches the slug (see the note by
+// `updateLink` below), so accepting it would silently no-op instead of
+// erroring. `.strict()` turns that silent no-op into a 400 — any unexpected
+// field, `slug` included, fails `safeParse` and hits the existing
+// `invalid_input` branch below.
+const updateLinkSchema = createLinkSchema
+  .omit({ slug: true })
+  .extend({ coverKey: z.string().optional() })
+  .partial()
+  .strict();
 
 /** The camelCase `Link` shape already matches the API's response shape. */
 function serializeLink(link: Link) {
@@ -106,6 +113,14 @@ links.patch('/links/:id', async (c) => {
     return c.json({ error: 'destination_not_allowed' }, 400);
   }
 
+  // Without this, a caller could point their link's cover at any KV key —
+  // another user's `covers/<otherUser>/<uuid>`, or anything else — which
+  // then gets served publicly via `/c/:slug/*`. Only keys this user's own
+  // `POST /covers` could have produced are allowed.
+  if (data.coverKey !== undefined && !data.coverKey.startsWith(`covers/${c.get('userId')}/`)) {
+    return c.json({ error: 'invalid_cover_key' }, 400);
+  }
+
   // `updateLink` never touches the slug (`UpdateLinkInput` has no `slug`
   // field), so it can't throw the slug errors `createLink` can — no
   // try/catch needed here, unlike POST.
@@ -147,6 +162,7 @@ function isPrivateHost(hostname: string): boolean {
   // `new URL(...).hostname` keeps the brackets around an IPv6 literal
   // (`[::1]`, `[fe80::1]`) — strip them so the checks below, which are
   // written for the unbracketed form, actually have a chance to match.
+  const isIpv6Literal = /^\[.*\]$/.test(hostname);
   const h = hostname.replace(/^\[|\]$/g, '');
   if (PRIVATE_HOSTNAMES.has(h)) return true;
   const ipv4 = h.match(/^(\d{1,3})\.(\d{1,3})\.\d{1,3}\.\d{1,3}$/);
@@ -158,7 +174,11 @@ function isPrivateHost(hostname: string): boolean {
     if (a === 192 && b === 168) return true;
     if (a === 169 && b === 254) return true;
   }
-  if (/^(fc|fd|fe80)/i.test(h)) return true; // IPv6 unique-local / link-local
+  // Only meaningful for an actual IPv6 literal (bracketed in the URL) — an
+  // ordinary domain name that happens to start with these letters (e.g.
+  // `fdic.gov`, `fcbarcelona.com`) is not a link-local/unique-local address
+  // and must not be flagged by this check.
+  if (isIpv6Literal && /^(fc|fd|fe80)/i.test(h)) return true; // IPv6 unique-local / link-local
   return false;
 }
 
@@ -204,12 +224,21 @@ links.get('/unfurl', async (c) => {
   const reader = rewritten.body?.getReader();
   let bytesRead = 0;
   if (reader) {
-    while (bytesRead < UNFURL_MAX_BYTES) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      bytesRead += value.byteLength;
+    // `AbortSignal.timeout` above aborts the response body stream too, not
+    // just the initial `fetch` — a timeout that lands mid-stream rejects
+    // `reader.read()` here, outside the try/catch around `fetch`. Without
+    // this try/catch, that rejection would propagate past this handler.
+    try {
+      while (bytesRead < UNFURL_MAX_BYTES) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        bytesRead += value.byteLength;
+      }
+    } catch {
+      return c.json({ error: 'unfurl_failed' }, 502);
+    } finally {
+      await reader.cancel().catch(() => {});
     }
-    await reader.cancel();
   }
 
   return c.json({ title: ogTitle ?? title, description, image });

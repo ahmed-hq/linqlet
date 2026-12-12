@@ -81,6 +81,10 @@ describe('isReservedSlug', () => {
   it('accepts an ordinary slug', () => {
     expect(isReservedSlug('book-a-call')).toBe(false);
   });
+
+  it('rejects a mixed-case reserved slug', () => {
+    expect(isReservedSlug('Admin')).toBe(true);
+  });
 });
 
 describe('createLink', () => {

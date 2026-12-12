@@ -93,7 +93,7 @@ export const RESERVED_SLUGS: readonly string[] = [
 ];
 
 export function isReservedSlug(slug: string): boolean {
-  return RESERVED_SLUGS.includes(slug);
+  return RESERVED_SLUGS.includes(slug.toLowerCase());
 }
 
 function isValidSlugFormat(slug: string): boolean {
