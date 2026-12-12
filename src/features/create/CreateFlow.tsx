@@ -1,6 +1,6 @@
 import { useRef, useState, type FormEvent } from 'react';
-import { Editor, type BrandDefaults } from '@/features/editor/Editor';
-import { ApiError, createLink, unfurl, uploadCover, type Link } from '@/lib/api';
+import { Editor, type BrandDefaults, type SavedDesign } from '@/features/editor/Editor';
+import { ApiError, createLink, saveCoverDesign, unfurl, uploadCover, type Link } from '@/lib/api';
 import {
   ALLOWED_HOSTS,
   destinationLabel,
@@ -123,10 +123,14 @@ export function CreateFlow({ brand }: { brand?: BrandDefaults } = {}) {
     setStep('cover');
   }
 
-  async function handleSubmitCover(cover: Blob) {
+  async function handleSubmitCover(cover: Blob, design: SavedDesign) {
     if (!destination) throw new Error('Add a link in step 1 first.');
     try {
       const { coverKey } = await uploadCover(cover);
+      // So the dashboard can reopen this cover in the editor (LNK-10). Best
+      // effort: a link without a saved design still works, it just edits
+      // from fresh defaults.
+      await saveCoverDesign(coverKey, design).catch(() => {});
       const link = await createLink({
         destinationUrl: destination.href,
         slug: draft.slug || undefined,

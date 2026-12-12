@@ -44,12 +44,14 @@ describe('App', () => {
     expect(screen.queryByRole('button', { name: 'Continue with Google' })).not.toBeInTheDocument();
   });
 
-  it('shows the create flow when signed in with a brand kit', async () => {
+  it('lands on the links dashboard when signed in, and its empty state leads into create', async () => {
     mockApi({
       '/api/me': ME,
       '/api/brand-kit': { kit: KIT, profile: { name: 'Ahmed', image: null } },
+      '/api/links': { links: [] },
     });
     render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Make your first link' }));
     expect(await screen.findByText('Paste your link')).toBeInTheDocument();
     expect(screen.getByText('a@example.com')).toBeInTheDocument();
   });
@@ -58,13 +60,14 @@ describe('App', () => {
     mockApi({
       '/api/me': ME,
       '/api/brand-kit': { kit: null, profile: { name: 'Ahmed G', image: null } },
+      '/api/links': { links: [] },
     });
     render(<App />);
     expect(await screen.findByText('Set up your brand kit')).toBeInTheDocument();
     expect(screen.getByLabelText('Your name')).toHaveValue('Ahmed G');
 
     fireEvent.click(screen.getByRole('button', { name: 'Skip for now' }));
-    expect(await screen.findByText('Paste your link')).toBeInTheDocument();
+    expect(await screen.findByText('Your links live here')).toBeInTheDocument();
     expect(window.localStorage.getItem('linqlet.brandKitSkipped')).toBe('1');
   });
 

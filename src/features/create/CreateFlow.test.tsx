@@ -60,6 +60,7 @@ describe('CreateFlow', () => {
       '/api/unfurl': () =>
         json({ title: 'Ahmed | Cal.com', description: 'Book time', image: null }),
       '/api/covers': () => json({ coverKey: 'covers/u/x' }, 201),
+      '/api/covers/x/design': () => json({ ok: true }),
       '/api/links': () => json(LINK, 201),
     });
     render(<CreateFlow />);
@@ -88,6 +89,13 @@ describe('CreateFlow', () => {
       description: 'Book time',
       coverKey: 'covers/u/x',
     });
+
+    // The design is saved beside the cover so the dashboard can reopen it (LNK-10).
+    const designCall = fetchSpy.mock.calls.find(([p]) => p === '/api/covers/x/design');
+    expect(designCall?.[1]?.method).toBe('PUT');
+    const design = JSON.parse(String(designCall?.[1]?.body));
+    expect(design.templateId).toBe('intro');
+    expect(design.fields.destination.label).toBe('cal.com/ahmed');
   });
 
   it('continues without a prefill when unfurl fails', async () => {

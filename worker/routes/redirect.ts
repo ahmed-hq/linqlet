@@ -1,8 +1,24 @@
 import { Hono } from 'hono';
+import type { Context } from 'hono';
 import type { AppBindings } from '../lib/env';
+import { recordCardFetch, recordClick } from '../lib/analytics';
 import { isCrawler } from '../lib/bots';
 import { renderCardHtml } from '../lib/card-html';
 import { getLink } from '../lib/db';
+
+/**
+ * Runs analytics after the response is sent. Never delays or fails the
+ * redirect: errors are logged, and with no ExecutionContext (unit tests) the
+ * work is simply left to finish on its own.
+ */
+function afterResponse(c: Context<AppBindings>, work: Promise<unknown>) {
+  const safe = work.catch((error) => console.error('[analytics]', error));
+  try {
+    c.executionCtx.waitUntil(safe);
+  } catch {
+    // No ExecutionContext.
+  }
+}
 
 const SLUG_PATTERN = '/:slug{[A-Za-z0-9_-]+}';
 
@@ -20,7 +36,11 @@ export const redirect = new Hono<AppBindings>().on(
     const canonicalUrl = `${origin}/${link.slug}`;
     const imageUrl = `${origin}/c/${link.slug}/${link.coverVersion}.png`;
 
+    // HEAD probes are neither clicks nor card fetches.
+    const counts = c.req.method === 'GET';
+
     if (isCrawler(c.req.header('user-agent'))) {
+      if (counts) afterResponse(c, recordCardFetch(c.env, link.id));
       return c.html(
         renderCardHtml({
           title: link.title,
@@ -28,6 +48,16 @@ export const redirect = new Hono<AppBindings>().on(
           imageUrl,
           canonicalUrl,
           destinationUrl: link.destinationUrl,
+        }),
+      );
+    }
+
+    if (counts) {
+      afterResponse(
+        c,
+        recordClick(c.env, link.id, {
+          country: c.req.raw.cf?.country as string | undefined,
+          referer: c.req.header('referer'),
         }),
       );
     }

@@ -120,6 +120,10 @@ export interface Link {
   coverVersion: number;
   status: 'active' | 'disabled';
   createdAt: string;
+  /** Totals ride along on `GET /api/links` (LNK-11); absent on a freshly created link. */
+  clicks?: number;
+  cards?: number;
+  lastClickAt?: string | null;
 }
 
 export interface Unfurl {
@@ -149,6 +153,72 @@ export interface CreateLinkInput {
 }
 
 export const createLink = (input: CreateLinkInput) => postJson<Link>('/links', input);
+
+export const listLinks = () => api<{ links: Link[] }>('/links');
+
+export interface UpdateLinkInput {
+  title?: string;
+  description?: string;
+  coverKey?: string;
+}
+
+/** A new `coverKey` bumps `coverVersion`, so platforms fetch the new image URL. */
+export const updateLink = (id: string, input: UpdateLinkInput) =>
+  sendJson<Link>('PATCH', `/links/${encodeURIComponent(id)}`, input);
+
+/** Turns a link off: people get a "gone" page and crawlers get no card. */
+export const disableLink = (id: string) =>
+  api<{ ok: true }>(`/links/${encodeURIComponent(id)}`, { method: 'DELETE' });
+
+/** Undoes the owner's own disable. 403 `disabled_by_linqlet` when Linqlet disabled it. */
+export const enableLink = (id: string) =>
+  postJson<Link>(`/links/${encodeURIComponent(id)}/enable`, {});
+
+/**
+ * The editable design behind a cover: which template, and its fields. The
+ * Worker stores it as opaque JSON beside the cover, so "edit" can reopen
+ * the editor with what was saved.
+ */
+export interface CoverDesign {
+  templateId: string;
+  fields: Record<string, unknown>;
+}
+
+/** `covers/<userId>/<uuid>` → `<uuid>`; the Worker takes the user from the session. */
+function coverId(coverKey: string): string {
+  return encodeURIComponent(coverKey.split('/').pop() ?? '');
+}
+
+export const saveCoverDesign = (coverKey: string, design: CoverDesign) =>
+  sendJson<{ ok: true }>('PUT', `/covers/${coverId(coverKey)}/design`, design);
+
+/** Resolves to null for covers made before designs were saved. */
+export async function getCoverDesign(coverKey: string): Promise<CoverDesign | null> {
+  try {
+    return await api<CoverDesign>(`/covers/${coverId(coverKey)}/design`);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+/** Per-link analytics (LNK-11): counts only, no cookies or IPs behind them. */
+export interface LinkStats {
+  /** People who were redirected. */
+  clicks: number;
+  /** Times a crawler fetched the card, a sign the link was shared somewhere. */
+  cards: number;
+  firstClickAt: string | null;
+  lastClickAt: string | null;
+  lastCardAt: string | null;
+  /** The last 30 UTC days, oldest first. */
+  daily: { day: string; count: number }[];
+  countries: { country: string; count: number }[];
+  referrers: { host: string; count: number }[];
+}
+
+export const getLinkStats = (id: string) =>
+  api<LinkStats>(`/links/${encodeURIComponent(id)}/stats`);
 
 // ---- Brand kit (LNK-8) ----
 
