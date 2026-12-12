@@ -1,0 +1,6 @@
+{
+  "scripts": {
+    "setup": "npm ci && (cp \"$CONDUCTOR_ROOT_PATH/.dev.vars\" .dev.vars 2>/dev/null || cp .dev.vars.example .dev.vars)",
+    "run": "CI=true npx wrangler d1 migrations apply linqlet-db --local && npm run dev -- --port ${CONDUCTOR_PORT:-5173}"
+  }
+}

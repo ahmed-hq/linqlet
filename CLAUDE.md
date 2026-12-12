@@ -114,6 +114,8 @@ Rules:
 | `npm test`          | Vitest once (spa + worker projects). `npm run test:watch` to watch.                                               |
 | `npm run deploy`    | Build, then `wrangler deploy`.                                                                                    |
 
+Previewing a branch: in Conductor, open a workspace on it and press **Run** (`conductor.json`: installs, copies `.dev.vars` from the main checkout, applies local D1 migrations, starts `npm run dev`). Sign-in codes print in the Run output when `RESEND_API_KEY` is unset.
+
 Before you call anything done: `npm run lint && npm run typecheck && npm test && npm run build`.
 
 D1 migrations:
