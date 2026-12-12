@@ -14,6 +14,10 @@ export function DestinationBadge({ destination, theme }: DestinationBadgeProps) 
     <span
       style={{
         display: 'inline-flex',
+        // Hug the text: inside a template's flex column the default
+        // `align-self: stretch` would turn the pill into a full-width bar.
+        alignSelf: 'flex-start',
+        maxWidth: '100%',
         alignItems: 'center',
         gap: 6,
         padding: '8px 14px',

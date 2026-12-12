@@ -15,9 +15,13 @@ import type { TemplateFieldsMap, TemplateId } from '../templates/types';
 
 type FieldsState = { [Id in TemplateId]: TemplateFieldsMap[Id] };
 
-function createInitialFields(): FieldsState {
+function createInitialFields(destinationLabel?: string): FieldsState {
   return Object.fromEntries(
-    TEMPLATE_IDS.map((id) => [id, templateRegistry[id].createDefaultFields()]),
+    TEMPLATE_IDS.map((id) => {
+      const fields = templateRegistry[id].createDefaultFields();
+      if (destinationLabel) fields.destination = { ...fields.destination, label: destinationLabel };
+      return [id, fields];
+    }),
   ) as FieldsState;
 }
 
@@ -86,12 +90,29 @@ function renderFieldsPanel(
 }
 
 const ARTBOARD_DISPLAY_WIDTH = 480;
-/** Stands in for the user's slug/custom domain until LNK-4 lands. */
-const MOCK_DOMAIN = 'linqlet.com';
+const DEFAULT_DOMAIN = 'linqlet.com';
 
-export function Editor() {
+export interface EditorProps {
+  /** Prefills every template's destination badge (CLAUDE.md §3), e.g. `cal.com/ahmed`. */
+  destinationLabel?: string;
+  /** The domain shown under the platform previews. */
+  domain?: string;
+  /**
+   * Receives the exported cover instead of downloading it — the create flow
+   * uploads it. Throwing shows the message under the button.
+   */
+  onSubmit?: (cover: Blob) => Promise<void>;
+  submitLabel?: string;
+}
+
+export function Editor({
+  destinationLabel,
+  domain = DEFAULT_DOMAIN,
+  onSubmit,
+  submitLabel = 'Export PNG',
+}: EditorProps = {}) {
   const [templateId, setTemplateId] = useState<TemplateId>('intro');
-  const [fields, setFields] = useState<FieldsState>(createInitialFields);
+  const [fields, setFields] = useState<FieldsState>(() => createInitialFields(destinationLabel));
   const [isExporting, setIsExporting] = useState(false);
   const [exportError, setExportError] = useState<string | null>(null);
   const artboardRef = useRef<HTMLDivElement>(null);
@@ -102,7 +123,8 @@ export function Editor() {
     setExportError(null);
     try {
       const blob = await exportCover({ render: renderArtboardToBlob(artboardRef.current) });
-      downloadBlob(blob, `${templateId}-cover.png`);
+      if (onSubmit) await onSubmit(blob);
+      else downloadBlob(blob, `${templateId}-cover.png`);
     } catch (error) {
       setExportError(error instanceof Error ? error.message : 'Export failed.');
     } finally {
@@ -111,8 +133,8 @@ export function Editor() {
   }
 
   return (
-    <div>
-      <fieldset>
+    <div className="editor">
+      <fieldset className="template-picker">
         <legend>Template</legend>
         {TEMPLATE_IDS.map((id) => (
           <label key={id}>
@@ -128,19 +150,25 @@ export function Editor() {
         ))}
       </fieldset>
 
-      {renderFieldsPanel(templateId, fields, setFields)}
-
-      <Artboard displayWidth={ARTBOARD_DISPLAY_WIDTH} ref={artboardRef}>
-        {renderArtboardContent(templateId, fields)}
-      </Artboard>
-
-      <button type="button" onClick={handleExport} disabled={isExporting}>
-        Export PNG
-      </button>
-      {exportError && <p role="alert">{exportError}</p>}
+      <div className="editor-body">
+        <div className="editor-fields">{renderFieldsPanel(templateId, fields, setFields)}</div>
+        <div className="editor-canvas">
+          <Artboard displayWidth={ARTBOARD_DISPLAY_WIDTH} ref={artboardRef}>
+            {renderArtboardContent(templateId, fields)}
+          </Artboard>
+          <button type="button" className="primary" onClick={handleExport} disabled={isExporting}>
+            {isExporting && onSubmit ? 'Creating…' : submitLabel}
+          </button>
+          {exportError && (
+            <p role="alert" className="error">
+              {exportError}
+            </p>
+          )}
+        </div>
+      </div>
 
       <PreviewFrames
-        domain={MOCK_DOMAIN}
+        domain={domain}
         renderCover={() => renderArtboardContent(templateId, fields)}
       />
     </div>

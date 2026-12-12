@@ -17,6 +17,7 @@
     "test:watch": "vitest"
   },
   "dependencies": {
+    "better-auth": "^1.7.30",
     "hono": "^5.0.1",
     "modern-screenshot": "^4.7.0",
     "react": "^19.3.1",

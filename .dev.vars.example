@@ -1,0 +1,6 @@
+# Copy to .dev.vars for `npm run dev` / `npm run preview`. Never commit .dev.vars.
+BETTER_AUTH_SECRET=change-me-to-32-plus-random-characters
+# Optional:
+# GOOGLE_CLIENT_ID=
+# GOOGLE_CLIENT_SECRET=
+# RESEND_API_KEY=

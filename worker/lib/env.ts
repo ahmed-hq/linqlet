@@ -15,11 +15,19 @@ export interface Env {
   /** Static assets binding injected by Cloudflare Static Assets. */
   ASSETS: Fetcher;
   APP_ENV: string;
+  /** Secret. Signs Better Auth sessions. `openssl rand -base64 32`. */
+  BETTER_AUTH_SECRET: string;
+  /** Secrets. Google OAuth client; Google sign-in is hidden when unset. */
+  GOOGLE_CLIENT_ID?: string;
+  GOOGLE_CLIENT_SECRET?: string;
+  /** Secret. Resend API key for sign-in codes; codes are logged when unset. */
+  RESEND_API_KEY?: string;
+  /** Var. Sender for sign-in codes, e.g. `Linqlet <login@yourdomain.com>`. */
+  EMAIL_FROM?: string;
 }
 
 /**
- * Hono generic, so routes get `c.env` typed. `userId` is set by LNK-5's
- * `requireUser` middleware once it exists; until then, routes that need it
- * 401 when it's unset.
+ * Hono generic, so routes get `c.env` typed. `userId` is set by `requireUser`
+ * (`worker/lib/session.ts`) from the Better Auth session cookie.
  */
 export type AppBindings = { Bindings: Env; Variables: { userId?: string } };

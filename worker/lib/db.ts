@@ -122,27 +122,25 @@ export interface CreateLinkInput {
   slug?: string;
   title?: string;
   description?: string;
+  coverKey?: string;
 }
 
 function isUniqueConstraintError(error: unknown): boolean {
   return error instanceof Error && error.message.includes('UNIQUE constraint failed');
 }
 
-async function insertLink(
-  env: Env,
-  slug: string,
-  input: CreateLinkInput,
-): Promise<Link> {
+async function insertLink(env: Env, slug: string, input: CreateLinkInput): Promise<Link> {
   const id = crypto.randomUUID();
   const now = new Date().toISOString();
   const title = input.title ?? '';
   const description = input.description ?? '';
+  const coverKey = input.coverKey ?? null;
 
   await env.DB.prepare(
     `INSERT INTO links (id, slug, domain, user_id, destination_url, title, description, cover_key, cover_version, status, created_at, updated_at)
-     VALUES (?, ?, NULL, ?, ?, ?, ?, NULL, 1, 'active', ?, ?)`,
+     VALUES (?, ?, NULL, ?, ?, ?, ?, ?, 1, 'active', ?, ?)`,
   )
-    .bind(id, slug, input.userId, input.destinationUrl, title, description, now, now)
+    .bind(id, slug, input.userId, input.destinationUrl, title, description, coverKey, now, now)
     .run();
 
   return {
@@ -153,7 +151,7 @@ async function insertLink(
     destinationUrl: input.destinationUrl,
     title,
     description,
-    coverKey: null,
+    coverKey,
     coverVersion: 1,
     status: 'active',
     createdAt: now,

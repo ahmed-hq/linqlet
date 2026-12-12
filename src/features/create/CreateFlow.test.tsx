@@ -1,0 +1,138 @@
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CreateFlow } from './CreateFlow';
+import * as exportCoverModule from '@/features/editor/exportCover';
+
+vi.mock('@/features/editor/exportCover', () => ({ exportCover: vi.fn() }));
+vi.mock('@/features/editor/renderArtboardToBlob', () => ({ renderArtboardToBlob: vi.fn() }));
+
+function json(body: unknown, status = 200) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'content-type': 'application/json' },
+  });
+}
+
+const LINK = {
+  id: 'l1',
+  slug: 'book-a-call',
+  domain: null,
+  destinationUrl: 'https://cal.com/ahmed',
+  title: 'Book a call',
+  description: '',
+  coverKey: 'covers/u/x',
+  coverVersion: 1,
+  status: 'active',
+  createdAt: '2026-12-12T00:00:00Z',
+};
+
+/** Routes fetch calls by path so the order of unfurl vs. submit doesn't matter. */
+function mockApi(handlers: Record<string, () => Response | Promise<Response>>) {
+  return vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const path = String(input).split('?')[0]!;
+    const handler = handlers[path];
+    if (!handler) throw new Error(`unexpected fetch ${path}`);
+    return handler();
+  });
+}
+
+describe('CreateFlow', () => {
+  beforeEach(() => {
+    vi.mocked(exportCoverModule.exportCover).mockResolvedValue(
+      new Blob(['png'], { type: 'image/png' }),
+    );
+  });
+  afterEach(() => vi.restoreAllMocks());
+
+  it('rejects a site that is not on the allow-list inline, before any request', () => {
+    const fetchSpy = mockApi({});
+    render(<CreateFlow />);
+    fireEvent.change(screen.getByLabelText('Where should people land?'), {
+      target: { value: 'evil.example.com/login' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    expect(screen.getByRole('alert')).toHaveTextContent("can't wrap evil.example.com");
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('goes from paste to a copyable short link', async () => {
+    const fetchSpy = mockApi({
+      '/api/unfurl': () =>
+        json({ title: 'Ahmed | Cal.com', description: 'Book time', image: null }),
+      '/api/covers': () => json({ coverKey: 'covers/u/x' }, 201),
+      '/api/links': () => json(LINK, 201),
+    });
+    render(<CreateFlow />);
+
+    const url = screen.getByLabelText('Where should people land?');
+    fireEvent.change(url, { target: { value: 'cal.com/ahmed' } });
+    fireEvent.blur(url);
+    await waitFor(() => expect(screen.getByLabelText(/^Title/)).toHaveValue('Ahmed | Cal.com'));
+    fireEvent.change(screen.getByPlaceholderText('book-a-call'), {
+      target: { value: 'book-a-call' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+
+    // The editor is prefilled with the destination badge.
+    expect((await screen.findAllByText('cal.com/ahmed')).length).toBeGreaterThan(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Create link' }));
+
+    const result = await screen.findByLabelText('Your link');
+    expect(result).toHaveValue(`${window.location.origin}/book-a-call`);
+
+    const linkCall = fetchSpy.mock.calls.find(([p]) => p === '/api/links');
+    expect(JSON.parse(String(linkCall?.[1]?.body))).toEqual({
+      destinationUrl: 'https://cal.com/ahmed',
+      slug: 'book-a-call',
+      title: 'Ahmed | Cal.com',
+      description: 'Book time',
+      coverKey: 'covers/u/x',
+    });
+  });
+
+  it('continues without a prefill when unfurl fails', async () => {
+    mockApi({ '/api/unfurl': () => json({ error: 'unfurl_failed' }, 502) });
+    render(<CreateFlow />);
+    fireEvent.change(screen.getByLabelText('Where should people land?'), {
+      target: { value: 'cal.com/ahmed' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    expect(await screen.findByRole('button', { name: 'Create link' })).toBeInTheDocument();
+  });
+
+  it('keeps the draft and explains a network failure', async () => {
+    mockApi({
+      '/api/unfurl': () => json({ title: null, description: null, image: null }),
+      '/api/covers': () => Promise.reject(new TypeError('Failed to fetch')),
+    });
+    render(<CreateFlow />);
+    fireEvent.change(screen.getByLabelText('Where should people land?'), {
+      target: { value: 'cal.com/ahmed' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create link' }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Your draft is kept');
+    expect(screen.getByRole('button', { name: 'Create link' })).toBeInTheDocument();
+  });
+
+  it('sends the user back to step 1 when the link name is taken', async () => {
+    mockApi({
+      '/api/unfurl': () => json({ title: null, description: null, image: null }),
+      '/api/covers': () => json({ coverKey: 'covers/u/x' }, 201),
+      '/api/links': () => json({ error: 'slug_taken' }, 409),
+    });
+    render(<CreateFlow />);
+    fireEvent.change(screen.getByLabelText('Where should people land?'), {
+      target: { value: 'cal.com/ahmed' },
+    });
+    fireEvent.change(screen.getByPlaceholderText('book-a-call'), { target: { value: 'taken' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Continue to cover' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Create link' }));
+
+    expect(await screen.findByPlaceholderText('book-a-call')).toHaveValue('taken');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'That link name is taken. Pick another one.',
+    );
+  });
+});

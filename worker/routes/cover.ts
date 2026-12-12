@@ -6,6 +6,9 @@ import { getLink } from '../lib/db';
 export const cover = new Hono<AppBindings>().get('/c/:slug/*', async (c) => {
   const link = await getLink(c.env, c.req.param('slug'));
   if (!link) return c.text('Not found', 404);
+  // A disabled link (deleted by its owner, or killed) stops serving its card
+  // image too, same as the redirect engine's 410.
+  if (link.status === 'disabled') return c.text('Gone', 410);
   if (!link.coverKey) return c.text('Not found', 404);
 
   const object = await getCover(c.env, link.coverKey);

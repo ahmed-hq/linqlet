@@ -21,7 +21,11 @@ export default defineConfig(async () => {
       cloudflareTest({
         wrangler: { configPath: '../wrangler.jsonc' },
         miniflare: {
-          bindings: { TEST_MIGRATIONS: migrations, APP_ENV: 'test' },
+          bindings: {
+            TEST_MIGRATIONS: migrations,
+            APP_ENV: 'test',
+            BETTER_AUTH_SECRET: 'test-secret-test-secret-test-secret-0123',
+          },
         },
       }),
     ],

@@ -5,6 +5,8 @@ import { health } from './routes/health';
 import { cover } from './routes/cover';
 import { redirect } from './routes/redirect';
 import { links } from './routes/links';
+import { auth } from './routes/auth';
+import { loadUser } from './lib/session';
 
 /**
  * The single Worker in front of everything. `/api/*` is the Hono API, `/c/*`
@@ -12,7 +14,9 @@ import { links } from './routes/links';
  * falls through to Static Assets (the SPA, real static files).
  */
 export const app = new Hono<AppBindings>()
+  .use('/api/*', loadUser)
   .route('/api', health)
+  .route('/api', auth)
   .route('/api', links)
   .route('/', cover)
   .route('/', redirect);
